@@ -1,3 +1,4 @@
+loadstring(game:HttpGet("https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/checkonline"))()
 repeat wait() until game:IsLoaded() and game.Players.LocalPlayer 
 getgenv().Key = "8f8561aabaf1d632b3f8f1f6"
 getgenv().__BANANA_SCRIPT_ROUTE = "kaitunbf"
