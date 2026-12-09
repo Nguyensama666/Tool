@@ -12,7 +12,7 @@ Config = {
     BlackScreen = false,
     FarmBoneForx2EXP = false,
     WebhookEnabled = false,
-    WebhookUrl = "",
+    WebhookUrl = "https://discord.com/api/webhooks/1580225986610593895/XrPRNyICBr2vQxN_4WZAOKWYXRHYsgTfSoPmWB3W9B6i42DZfGTVpRtc-GIdyAPQoWZQ",
     WebhookIntervalMinutes = 5,
     GetItems = {
         Sword = {
@@ -32,8 +32,8 @@ Config = {
             ["Skull Guitar"] = false
         },
         Accessory = {
-            ["Ghoul Mask"] = true,
-            ["Pilot Helmet"] = true,
+            ["Ghoul Mask"] = false,
+            ["Pilot Helmet"] = false,
             ["Lei"] = true
         },
         Race = {
