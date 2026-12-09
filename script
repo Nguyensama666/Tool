@@ -12,7 +12,7 @@ Config = {
     BlockAcc = true,
     BlackScreen = false,
     FarmBoneForx2EXP = false,
-    WebhookEnabled = false,
+    WebhookEnabled = true,
     WebhookUrl = "https://discord.com/api/webhooks/1580225986610593895/XrPRNyICBr2vQxN_4WZAOKWYXRHYsgTfSoPmWB3W9B6i42DZfGTVpRtc-GIdyAPQoWZQ",
     WebhookIntervalMinutes = 5,
     GetItems = {
@@ -35,7 +35,7 @@ Config = {
         Accessory = {
             ["Ghoul Mask"] = false,
             ["Pilot Helmet"] = false,
-            ["Lei"] = true
+            ["Lei"] = false
         },
         Race = {
             ["Race V2"] = false
