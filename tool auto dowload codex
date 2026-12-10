@@ -1,158 +1,53 @@
-import base64
-import os
-import re
-import shutil
-import subprocess
-import time
-import requests
+import re, os, requests, subprocess, time
 
 FOLDER_KEY = 'cb97mwskmgdw8'
-OUT_DIR = '/sdcard/Download'  # Ghi thẳng vào /sdcard/Download, tránh bẫy ~/storage/downloads
+OUT_DIR = os.path.expanduser('~/storage/downloads')
 os.makedirs(OUT_DIR, exist_ok=True)
 
-HEADERS = {
-    'User-Agent': (
-        'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 '
-        '(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36'
-    ),
-    'Accept-Language': 'en-US,en;q=0.9',
+params = {
+    'content_type': 'files', 'filter': 'all', 'order_by': 'name',
+    'order_direction': 'asc', 'chunk': 1, 'version': '1.5',
+    'folder_key': FOLDER_KEY, 'response_format': 'json',
 }
+r = requests.get('https://www.mediafire.com/api/1.5/folder/get_content.php', params=params).json()
+files = r['response']['folder_content']['files']
+print(f'Tìm thấy {len(files)} file')
 
-session = requests.Session()
-session.headers.update(HEADERS)
-
-
-def get_folder_files(folder_key, retries=3):
-    params = {
-        'content_type': 'files',
-        'filter': 'all',
-        'order_by': 'name',
-        'order_direction': 'asc',
-        'chunk': 1,
-        'version': '1.5',
-        'folder_key': folder_key,
-        'response_format': 'json',
-    }
+def download_file(link, dest, retries=3):
     for attempt in range(1, retries + 1):
         try:
-            resp = session.get(
-                'https://www.mediafire.com/api/1.5/folder/get_content.php',
-                params=params,
-                timeout=30,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            return data['response']['folder_content']['files']
-        except Exception as e:
-            print(f'Loi lay danh sach file (lan {attempt}/{retries}): {e}')
-            time.sleep(2)
-    raise RuntimeError('Khong lay duoc danh sach file tu MediaFire')
-
-
-def extract_download_link(quickkey, retries=3):
-    url = f'https://www.mediafire.com/file/{quickkey}'
-    for attempt in range(1, retries + 1):
-        try:
-            resp = session.get(url, timeout=30)
-            resp.raise_for_status()
-            page = resp.text
-
-            # Cach 1: Link truc tiep trong href
-            m = re.search(r'href="(https://download\d*\.mediafire\.com/[^"]+)"', page)
-            if m:
-                return m.group(1)
-
-            # Cach 2: Link base64 trong data-scrambled-url (khi MediaFire an link)
-            m2 = re.search(r'data-scrambled-url="([^"]+)"', page)
-            if m2:
-                decoded = base64.b64decode(m2.group(1)).decode('utf-8', errors='ignore')
-                if decoded.startswith('http'):
-                    return decoded
-
-            print(f'  Chua thay link tai (lan {attempt}/{retries}), thu lai...')
-        except Exception as e:
-            print(f'  Loi mo trang file (lan {attempt}/{retries}): {e}')
-        time.sleep(2)
-    return None
-
-
-def download_file(link, dest, expected_size=0, retries=3):
-    # Bo qua neu file da ton tai va du dung luong
-    if os.path.isfile(dest) and os.path.getsize(dest) > 0:
-        if expected_size == 0 or os.path.getsize(dest) == expected_size:
-            print(f'Da co san du dung luong, bo qua: {os.path.basename(dest)}')
-            return True
-
-    tmp_path = dest + '.part'
-    for attempt in range(1, retries + 1):
-        try:
-            with session.get(link, stream=True, timeout=(15, 60)) as resp:
+            with requests.get(link, stream=True, timeout=30) as resp:
                 resp.raise_for_status()
-                total = int(resp.headers.get('Content-Length') or expected_size or 0)
-                downloaded = 0
-
-                with open(tmp_path, 'wb') as fp:
-                    for chunk in resp.iter_content(chunk_size=512 * 1024):
-                        if chunk:
-                            fp.write(chunk)
-                            downloaded += len(chunk)
-
-                if total > 0 and downloaded < total:
-                    raise IOError(f'Tai thieu du lieu ({downloaded}/{total} bytes)')
-
-            os.replace(tmp_path, dest)
+                with open(dest, 'wb') as fp:
+                    for chunk in resp.iter_content(1024*1024):
+                        fp.write(chunk)
             return True
         except Exception as e:
-            print(f'  Loi tai lan {attempt}/{retries}: {e}')
-            if os.path.exists(tmp_path):
-                try:
-                    os.remove(tmp_path)
-                except OSError:
-                    pass
+            print(f'  Loi lan {attempt}: {e}')
             time.sleep(2)
     return False
 
-
-def install_apk(apk_path):
-    name = os.path.basename(apk_path)
-    tmp_apk = f'/data/local/tmp/{name}'
-    cmd = f'cp "{apk_path}" "{tmp_apk}" && chmod 644 "{tmp_apk}" && pm install -r "{tmp_apk}"; rm -f "{tmp_apk}"'
-    result = subprocess.run(['su', '-c', cmd], capture_output=True, text=True)
-    out = (result.stdout + '\n' + result.stderr).strip()
-    print('  Ket qua cai APK:', out)
-
-
-def main():
-    files = get_folder_files(FOLDER_KEY)
-    print(f'Tim thay {len(files)} file -> Luu vao: {OUT_DIR}')
-
-    for f in files:
-        quickkey = f['quickkey']
-        name = f['filename']
-        expected_size = int(f.get('size') or 0)
+for f in files:
+    quickkey = f['quickkey']
+    name = f['filename']
+    try:
+        page = requests.get(f'https://www.mediafire.com/file/{quickkey}', timeout=30).text
+        m = re.search(r'href="(https://download[^"]+)"', page)
+        if not m:
+            print('Khong tim thay link tai cho', name)
+            continue
+        link = m.group(1)
         dest = os.path.join(OUT_DIR, name)
-
-        try:
-            # Neu file da tai du roi thi khong can mo trang MediaFire nua
-            if not (os.path.isfile(dest) and expected_size > 0 and os.path.getsize(dest) == expected_size):
-                link = extract_download_link(quickkey)
-                if not link:
-                    print('Khong tim thay link tai cho:', name)
-                    continue
-                print('Dang tai:', name)
-                if not download_file(link, dest, expected_size=expected_size):
-                    print('Bo qua', name, 'sau nhieu lan loi')
-                    continue
-                print('Xong:', name)
-            else:
-                print('Da co san:', name)
-
-            if name.lower().endswith('.apk'):
-                print('Dang cai:', name)
-                install_apk(dest)
-        except Exception as e:
-            print('Loi tong quat voi', name, ':', e)
-
-
-if __name__ == '__main__':
-    main()
+        print('Dang tai:', name)
+        ok = download_file(link, dest)
+        if not ok:
+            print('Bo qua', name, 'sau nhieu lan loi')
+            continue
+        print('Xong:', name)
+        if name.lower().endswith('.apk'):
+            print('Dang cai:', name)
+            result = subprocess.run(['su', '-c', f'pm install -r "{dest}"'], capture_output=True, text=True)
+            print(result.stdout.strip() or result.stderr.strip())
+    except Exception as e:
+        print('Loi tong quat voi', name, ':', e)
+        continue
