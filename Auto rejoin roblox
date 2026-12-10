@@ -20,7 +20,7 @@ PACKAGE="com.roblox.client"
 PLACE_ID="2753915549"
 
 # Dán link Discord Webhook của bạn vào đây
-WEBHOOK_URL="THAY_WEBHOOK_DISCORD_CUA_BAN_VAO_DAY"
+WEBHOOK_URL="https://discord.com/api/webhooks/1529852143140339794/nR8HRF7GASiTclTcq1s_PU-LybE4VOvXEXMgt_hZSCx1i7pPFKjAlbMFkWcPkWdyhHXQ"
 DEVICE_NAME="Device-$((RANDOM % 9000 + 1000))"
 
 WORKSPACE_DIR="/storage/emulated/0/Arceus X/workspace"
@@ -62,10 +62,24 @@ MIN_LEVEL=2800
 AUTO_CHANGE_WHEN_DONE="true"
 
 # Bảng màu Discord Embed (Decimal)
-COLOR_SUCCESS=1096065    # #10B981 Xanh ngọc (Đạt yêu cầu / Khởi động)
-COLOR_PROGRESS=16098851  # #F59E0B Vàng cam (Đang cày / Chưa đạt)
-COLOR_CHANGE=9133302     # #8B5CF6 Tím (Đổi account)
-COLOR_ERROR=15680580     # #EF4444 Đỏ (Mất kết nối / Rejoin)
+COLOR_SUCCESS=1096065    # #10B981 Xanh ngọc
+COLOR_PROGRESS=16098851  # #F59E0B Vàng cam
+COLOR_CHANGE=9133302     # #8B5CF6 Tím
+COLOR_ERROR=15680580     # #EF4444 Đỏ
+
+# ============================================================
+#   HÀM GỌI ROOT AN TOÀN (CHỐNG LỆCH CHỮ / HỎNG TTY)
+# ============================================================
+
+run_su() {
+    local out rc
+    out=$(su -c "$1" </dev/null 2>&1)
+    rc=$?
+    stty sane echo icanon icrnl onlcr opost </dev/tty 2>/dev/null
+    return $rc
+}
+
+stty sane echo icanon icrnl onlcr opost </dev/tty 2>/dev/null
 
 # ============================================================
 #   DỌN DẸP TIẾN TRÌNH KHI TẮT TOOL
@@ -150,7 +164,7 @@ ensure_deps() {
         echo "🔧 Đang cài curl..."
         pkg install -y curl >/dev/null 2>&1
     fi
-    if ! su -c "id" &>/dev/null; then
+    if ! run_su "id"; then
         echo -e "${RED}❌ Không có quyền Root (su)! Hãy bật Root trước khi chạy.${NC}"
         exit 1
     fi
@@ -306,7 +320,7 @@ capture_screen() {
         local root_shot="/data/local/tmp/screen_${ts}.png"
         local local_shot="$TMP_DIR/screen_${ts}.png"
 
-        su -c "screencap -p '$root_shot' && cp '$root_shot' '$local_shot' && chmod 644 '$local_shot' && rm -f '$root_shot'" 2>/dev/null
+        run_su "screencap -p '$root_shot' && cp '$root_shot' '$local_shot' && chmod 644 '$local_shot' && rm -f '$root_shot'"
 
         if [ -s "$local_shot" ]; then
             local pjson
@@ -499,13 +513,14 @@ change_account() {
     log "🔄 Đang đổi account: $USERNAME"
     send_account_webhook "change"
 
-    su -c "am force-stop $PACKAGE" 2>/dev/null
+    run_su "am force-stop $PACKAGE"
     sleep 3
 
     local tmp_login="$TMP_DIR/cookie_login.sh"
     if curl -fsSL --retry 3 --connect-timeout 10 "${COOKIE_LOGIN_URL}?t=$(date +%s)" -o "$tmp_login" && [ -s "$tmp_login" ]; then
         bash "$tmp_login"
         rm -f "$tmp_login"
+        stty sane echo icanon icrnl onlcr opost </dev/tty 2>/dev/null
     else
         log "❌ Không tải được script Cookie login!"
     fi
@@ -525,14 +540,14 @@ rejoin_game() {
 
     send_simple_webhook "🔄 Đang Rejoin Game" "**Lý do:** $reason\n⏳ Đang khởi động lại Roblox..." "$COLOR_ERROR"
 
-    su -c "am force-stop $PACKAGE" 2>/dev/null
+    run_su "am force-stop $PACKAGE"
     sleep 3
 
     rm -f "$HEARTBEAT_FILE" 2>/dev/null
     local launch_ts
     launch_ts=$(date +%s)
 
-    su -c "am start -a android.intent.action.VIEW -d 'roblox://placeId=$PLACE_ID' -f 0x10008000" >/dev/null 2>&1
+    run_su "am start -a android.intent.action.VIEW -d 'roblox://placeId=$PLACE_ID' -f 0x10008000"
 
     LAST_RESTART_TIME=$launch_ts
     capture_screen
@@ -627,3 +642,54 @@ while true; do
     LAST_HEARTBEAT=$(tr -d '\r\n' < "$HEARTBEAT_FILE" 2>/dev/null)
     if [[ "$LAST_HEARTBEAT" =~ ^[0-9]+$ ]]; then
         TIME_DIFF=$((CURRENT_TIME - LAST_HEARTBEAT))
+        if [ "$TIME_DIFF" -gt "$MAX_TIMEOUT" ]; then
+            log "⚠️ MẤT KẾT NỐI (${TIME_DIFF}s > ${MAX_TIMEOUT}s)!"
+            rejoin_game "Mất kết nối Heartbeat (${TIME_DIFF}s)"
+            FAIL_COUNT=0
+            continue
+        else
+            log "✅ Heartbeat OK (${TIME_DIFF}s)"
+        fi
+    else
+        log "⚠️ Heartbeat invalid!"
+        rejoin_game "Heartbeat invalid"
+        FAIL_COUNT=0
+        continue
+    fi
+
+    # 2. Restart định kỳ
+    if [ "$ENABLE_AUTO_RESTART" = "true" ] && [ "$ELAPSED_TIME" -ge "$AUTO_RESTART_INTERVAL" ]; then
+        log "⏰ Restart định kỳ!"
+        rejoin_game "Restart định kỳ ($AUTO_RESTART_INTERVAL giây)"
+        FAIL_COUNT=0
+        continue
+    fi
+
+    # 3. Check account mỗi 30 giây
+    if [ $((CURRENT_TIME - LAST_CHECK_TIME)) -ge "$ACCOUNT_CHECK_INTERVAL" ]; then
+        LAST_CHECK_TIME=$CURRENT_TIME
+        check_account
+        RESULT=$?
+
+        if [ "$RESULT" -eq 0 ]; then
+            if [ "$AUTO_CHANGE_WHEN_DONE" = "true" ]; then
+                log "🎯 Đủ điều kiện! Đổi account..."
+                change_account
+                rejoin_game "Sau change account"
+                FAIL_COUNT=0
+            fi
+        elif [ "$RESULT" -eq 2 ]; then
+            FAIL_COUNT=$((FAIL_COUNT + 1))
+            if [ "$FAIL_COUNT" -ge 10 ]; then
+                log "⚠️ Không có tên nhân vật sau 5 phút! Rejoin..."
+                rejoin_game "Không có tên nhân vật"
+                FAIL_COUNT=0
+            fi
+        else
+            FAIL_COUNT=0
+        fi
+    fi
+
+    sleep "$CHECK_INTERVAL"
+done
+# === END OF SCRIPT ===
