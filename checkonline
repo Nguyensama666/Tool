@@ -1,14 +1,39 @@
 -- ============================================================
--- SCRIPT LUAU HEARTBEAT + GHI TÊN NHÂN V?T (CÓ _bf)
+-- SCRIPT LUAU HEARTBEAT + GHI TÊN NHÂN VẬT (CÓ _bf) + BÁO HOP SERVER
 -- ============================================================
 
 local Players = game:GetService("Players")
 local NetworkClient = game:GetService("NetworkClient")
 local CoreGui = game:GetService("CoreGui")
 
-local LocalPlayer = Players.LocalPlayer or Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+local LocalPlayer = Players.LocalPlayer
+while not LocalPlayer do
+    Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+    LocalPlayer = Players.LocalPlayer
+end
 
--- Hàm ki?m tra game có dang active không
+local isHopping = false
+
+-- Bắt sự kiện bắt đầu Hop Server / Teleport để báo cho Tool Rejoin đợi thêm
+LocalPlayer.OnTeleport:Connect(function(state)
+    if state == Enum.TeleportState.Started or state == Enum.TeleportState.InProgress then
+        isHopping = true
+        pcall(function()
+            writefile("hopping.txt", tostring(os.time()))
+        end)
+    elseif state == Enum.TeleportState.Failed then
+        isHopping = false
+        pcall(function()
+            if isfile and isfile("hopping.txt") and delfile then
+                delfile("hopping.txt")
+            else
+                writefile("hopping.txt", "0")
+            end
+        end)
+    end
+end)
+
+-- Hàm kiểm tra game có đang active không (giữ nguyên logic cũ)
 local function isGameActive()
     if not NetworkClient or #NetworkClient:GetChildren() == 0 then
         return false
@@ -29,29 +54,42 @@ local function isGameActive()
     return true
 end
 
--- Hàm ghi tên nhân v?t (có _bf)
+-- Hàm ghi tên nhân vật (có _bf)
 local function writeCharacterName()
     if not LocalPlayer then return end
-    
     local characterName = LocalPlayer.Name
     pcall(function()
-        -- Ghi tên nhân v?t + _bf d? kh?p v?i file JSON
         writefile("character_name.txt", characterName .. "_bf")
     end)
 end
 
+-- Hàm cập nhật Heartbeat + xóa cờ hopping khi đã vào server ổn định
+local function updateHeartbeat()
+    pcall(function()
+        writefile("heartbeat.txt", tostring(os.time()))
+        writeCharacterName()
+        if not isHopping and isfile and isfile("hopping.txt") and delfile then
+            delfile("hopping.txt")
+        end
+    end)
+end
+
+-- Ghi ngay lần đầu khi script vừa chạy
+if isGameActive() then
+    updateHeartbeat()
+end
+
 task.spawn(function()
     while task.wait(5) do
-        if isGameActive() then
+        if isHopping then
+            -- Đang chuyển server: tiếp tục cập nhật cờ hopping.txt để Bash đợi thêm
             pcall(function()
-                -- Ghi heartbeat
-                writefile("heartbeat.txt", tostring(os.time()))
-                
-                -- Ghi tên nhân v?t (có _bf)
-                writeCharacterName()
+                writefile("hopping.txt", tostring(os.time()))
             end)
+        elseif isGameActive() then
+            updateHeartbeat()
         else
-            warn("[HEARTBEAT] Phát hi?n b? Kick/Disconnect! Ng?ng c?p nh?t Heartbeat.")
+            warn("[HEARTBEAT] Phát hiện bị Kick/Disconnect! Ngừng cập nhật Heartbeat.")
             break
         end
     end
