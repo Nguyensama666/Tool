@@ -1,7 +1,6 @@
-pkg install jq -y
 #!/data/data/com.termux/files/usr/bin/bash
 # ============================================================
-#   🚀 AUTO REJOIN + CHECK & CHANGE ACCOUNT (PRO UI)
+#   🚀 AUTO REJOIN + CHECK & CHANGE ACCOUNT (PRO UI + HOP DETECT)
 #   Hỗ trợ file JSON có _bf trong tên
 # ============================================================
 
@@ -25,12 +24,15 @@ DEVICE_NAME="Device-$((RANDOM % 9000 + 1000))"
 
 WORKSPACE_DIR="/storage/emulated/0/Arceus X/workspace"
 HEARTBEAT_FILE="$WORKSPACE_DIR/heartbeat.txt"
+HOPPING_FILE="$WORKSPACE_DIR/hopping.txt"
 CHARACTER_FILE="$WORKSPACE_DIR/character_name.txt"
 COOKIE_LOGIN_URL="https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/Cookie%20login"
 
 CHECK_INTERVAL=10
 ACCOUNT_CHECK_INTERVAL=30
 MAX_TIMEOUT=120
+HOP_GRACE_TIMEOUT=180          # Tự gia hạn thêm tối đa 180s khi phát hiện đang hop server (tổng tối đa 300s)
+HOP_CPU_THRESHOLD=20           # Mức CPU ticks/5s để nhận diện đang nạp map server mới
 WAIT_AFTER_LAUNCH=180          # Thời gian chờ chuẩn ban đầu (giây)
 EXTRA_LOADING_GRACE=180        # Tự động chờ thêm tối đa (giây) nếu Roblox vẫn đang load game (tổng tối đa 360s)
 FROZEN_CPU_LIMIT=60            # Nếu quá 180s mà CPU đứng im liên tục 60s -> coi như treo cứng và rejoin
@@ -93,7 +95,7 @@ run_su_out() {
 stty sane echo icanon icrnl onlcr opost </dev/tty 2>/dev/null
 
 # ============================================================
-#   KIỂM TRA TRẠNG THÁI TIẾN TRÌNH ROBLOX (ĐANG LOAD / CRASH / TREO)
+#   KIỂM TRA TRẠNG THÁI TIẾN TRÌNH ROBLOX (LOAD / HOP / CRASH / TREO)
 # ============================================================
 
 get_roblox_pid() {
@@ -131,9 +133,43 @@ is_roblox_foreground() {
     if [ -z "$focus" ]; then
         focus=$(run_su_out "dumpsys window" | grep -E 'mCurrentFocus|mFocusedApp' | head -3)
     fi
-    # Nếu ROM không xuất được dumpsys focus thì trả về true để dùng kiểm tra PID + CPU
     [ -z "$focus" ] && return 0
     grep -q "$PACKAGE" <<< "$focus"
+}
+
+is_server_hopping() {
+    # Ưu tiên 1: Có cờ hopping.txt từ script Luau trong giới hạn thời gian hop
+    if [ -f "$HOPPING_FILE" ]; then
+        local hop_ts now
+        hop_ts=$(tr -d '\r\n' < "$HOPPING_FILE" 2>/dev/null)
+        now=$(date +%s)
+        if [[ "$hop_ts" =~ ^[0-9]+$ ]] && [ "$hop_ts" -gt 0 ] && [ $((now - hop_ts)) -lt $((MAX_TIMEOUT + HOP_GRACE_TIMEOUT)) ]; then
+            log "🌐 Nhận cờ hopping.txt từ game → đang chuyển server, chờ thêm..."
+            return 0
+        fi
+    fi
+
+    # Ưu tiên 2: Tự phát hiện qua hệ thống Android (còn sống + foreground + CPU/RAM đang nạp map)
+    local pid
+    pid=$(get_roblox_pid) || return 1
+    is_roblox_foreground || return 1
+
+    local t1 t2 r1 r2 dt dr
+    t1=$(get_roblox_cpu_ticks "$pid")
+    r1=$(get_roblox_ram_mb "$pid")
+    sleep 5
+    t2=$(get_roblox_cpu_ticks "$pid")
+    r2=$(get_roblox_ram_mb "$pid")
+
+    dt=$((t2 - t1))
+    dr=$((r2 - r1))
+    [ "$dr" -lt 0 ] && dr=$((-dr))
+
+    if [ "$dt" -ge "$HOP_CPU_THRESHOLD" ] || [ "$dr" -ge 15 ]; then
+        log "🌐 Phát hiện đang Hop/Load server (CPU +${dt} ticks, RAM ${r1}→${r2}MB) → chờ thêm..."
+        return 0
+    fi
+    return 1
 }
 
 # ============================================================
@@ -580,7 +616,7 @@ change_account() {
         log "❌ Không tải được script Cookie login!"
     fi
 
-    rm -f "$CHARACTER_FILE" "$HEARTBEAT_FILE" 2>/dev/null
+    rm -f "$CHARACTER_FILE" "$HEARTBEAT_FILE" "$HOPPING_FILE" 2>/dev/null
     log "⏳ Chờ 5 giây sau khi đổi account..."
     sleep 5
 }
@@ -598,7 +634,7 @@ rejoin_game() {
     run_su "am force-stop $PACKAGE"
     sleep 3
 
-    rm -f "$HEARTBEAT_FILE" 2>/dev/null
+    rm -f "$HEARTBEAT_FILE" "$HOPPING_FILE" 2>/dev/null
     local launch_ts
     launch_ts=$(date +%s)
 
@@ -632,7 +668,7 @@ rejoin_game() {
             fi
         fi
 
-        # 2. Sau 20s đầu, kiểm tra Roblox còn sống không (nếu crash sớm thì thoát để rejoin ngay, khỏi đợi!)
+        # 2. Sau 20s đầu, kiểm tra Roblox còn sống không (nếu crash sớm thì thoát để rejoin ngay)
         local pid=""
         if [ "$waited" -ge 20 ]; then
             pid=$(get_roblox_pid)
@@ -648,14 +684,13 @@ rejoin_game() {
             fi
         fi
 
-        # 3. Nếu đã qua mốc chờ chuẩn (180s) -> kiểm tra thông minh xem máy chậm có đang load thật không
+        # 3. Quá mốc chờ chuẩn (180s) -> kiểm tra thông minh xem máy chậm có đang load thật không
         if [ "$waited" -ge "$WAIT_AFTER_LAUNCH" ]; then
             if [ -z "$pid" ]; then
                 pid=$(get_roblox_pid)
                 [ -z "$pid" ] && log "💥 Roblox không còn chạy sau ${waited}s!" && return 1
             fi
 
-            # Kiểm tra Roblox có còn nằm trên màn hình chính không
             if ! is_roblox_foreground; then
                 bg_streak=$((bg_streak + 1))
                 if [ "$bg_streak" -ge 2 ]; then
@@ -666,7 +701,6 @@ rejoin_game() {
                 bg_streak=0
             fi
 
-            # Kiểm tra CPU ticks & RAM xem game có đang thật sự load tài nguyên không
             local cur_ticks ram_mb delta
             cur_ticks=$(get_roblox_cpu_ticks "$pid")
             ram_mb=$(get_roblox_ram_mb "$pid")
@@ -759,7 +793,7 @@ while true; do
     CURRENT_TIME=$(date +%s)
     ELAPSED_TIME=$((CURRENT_TIME - LAST_RESTART_TIME))
 
-    # 0. Kiểm tra nhanh tiến trình Roblox: nếu bị văng/crash hẳn thì rejoin ngay (khỏi đợi hết 120s!)
+    # 0. Kiểm tra nhanh tiến trình Roblox: nếu bị văng/crash hẳn thì rejoin ngay
     if ! get_roblox_pid >/dev/null; then
         log "💥 Roblox đã bị đóng/crash! Rejoin ngay lập tức..."
         rejoin_game "Roblox bị crash / văng game"
@@ -767,8 +801,12 @@ while true; do
         continue
     fi
 
-    # 1. Kiểm tra heartbeat
+    # 1. Kiểm tra heartbeat (tự nhận biết & chờ thêm khi đang Hop Server)
     if [ ! -f "$HEARTBEAT_FILE" ]; then
+        if is_server_hopping; then
+            sleep "$CHECK_INTERVAL"
+            continue
+        fi
         log "⚠️ KHÔNG TÌM THẤY HEARTBEAT!"
         rejoin_game "Không tìm thấy heartbeat.txt"
         FAIL_COUNT=0
@@ -779,11 +817,19 @@ while true; do
     if [[ "$LAST_HEARTBEAT" =~ ^[0-9]+$ ]]; then
         TIME_DIFF=$((CURRENT_TIME - LAST_HEARTBEAT))
         if [ "$TIME_DIFF" -gt "$MAX_TIMEOUT" ]; then
+            TOTAL_LIMIT=$((MAX_TIMEOUT + HOP_GRACE_TIMEOUT))
+            if [ "$TIME_DIFF" -le "$TOTAL_LIMIT" ] && is_server_hopping; then
+                log "⏳ Đang hop server (${TIME_DIFF}s / tối đa ${TOTAL_LIMIT}s), tiếp tục đợi..."
+                sleep "$CHECK_INTERVAL"
+                continue
+            fi
             log "⚠️ MẤT KẾT NỐI (${TIME_DIFF}s > ${MAX_TIMEOUT}s)!"
+            rm -f "$HOPPING_FILE" 2>/dev/null
             rejoin_game "Mất kết nối Heartbeat (${TIME_DIFF}s)"
             FAIL_COUNT=0
             continue
         else
+            rm -f "$HOPPING_FILE" 2>/dev/null
             log "✅ Heartbeat OK (${TIME_DIFF}s)"
         fi
     else
@@ -829,4 +875,3 @@ while true; do
     sleep "$CHECK_INTERVAL"
 done
 # === END OF SCRIPT ===
-
