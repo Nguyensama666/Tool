@@ -31,7 +31,9 @@ COOKIE_LOGIN_URL="https://raw.githubusercontent.com/Nguyensama666/Tool/refs/head
 CHECK_INTERVAL=10
 ACCOUNT_CHECK_INTERVAL=30
 MAX_TIMEOUT=120
-WAIT_AFTER_LAUNCH=288
+WAIT_AFTER_LAUNCH=180          # Thời gian chờ chuẩn ban đầu (giây)
+EXTRA_LOADING_GRACE=180        # Tự động chờ thêm tối đa (giây) nếu Roblox vẫn đang load game (tổng tối đa 360s)
+FROZEN_CPU_LIMIT=60            # Nếu quá 180s mà CPU đứng im liên tục 60s -> coi như treo cứng và rejoin
 EARLY_EXIT_ON_HEARTBEAT="true"
 
 ENABLE_AUTO_RESTART="true"
@@ -79,7 +81,60 @@ run_su() {
     return $rc
 }
 
+run_su_out() {
+    local out rc
+    out=$(su -c "$1" </dev/null 2>/dev/null)
+    rc=$?
+    stty sane echo icanon icrnl onlcr opost </dev/tty 2>/dev/null
+    printf '%s' "$out"
+    return $rc
+}
+
 stty sane echo icanon icrnl onlcr opost </dev/tty 2>/dev/null
+
+# ============================================================
+#   KIỂM TRA TRẠNG THÁI TIẾN TRÌNH ROBLOX (ĐANG LOAD / CRASH / TREO)
+# ============================================================
+
+get_roblox_pid() {
+    local pid
+    pid=$(run_su_out "pidof $PACKAGE" | awk '{print $1}')
+    if [[ ! "$pid" =~ ^[0-9]+$ ]]; then
+        pid=$(run_su_out "ps -A" | awk -v pkg="$PACKAGE" '$NF == pkg {print $2; exit}')
+    fi
+    if [[ "$pid" =~ ^[0-9]+$ ]]; then
+        echo "$pid"
+        return 0
+    fi
+    return 1
+}
+
+get_roblox_cpu_ticks() {
+    local pid="$1"
+    [ -z "$pid" ] && echo 0 && return
+    local ticks
+    ticks=$(run_su_out "cat /proc/$pid/stat" | sed 's/.*) //' | awk '{print $12 + $13}')
+    [[ "$ticks" =~ ^[0-9]+$ ]] && echo "$ticks" || echo 0
+}
+
+get_roblox_ram_mb() {
+    local pid="$1"
+    [ -z "$pid" ] && echo 0 && return
+    local ram
+    ram=$(run_su_out "cat /proc/$pid/status" | awk '/^VmRSS:/ {printf "%d", $2/1024}')
+    [[ "$ram" =~ ^[0-9]+$ ]] && echo "$ram" || echo 0
+}
+
+is_roblox_foreground() {
+    local focus
+    focus=$(run_su_out "dumpsys activity activities" | grep -E 'topResumedActivity|mResumedActivity' | head -3)
+    if [ -z "$focus" ]; then
+        focus=$(run_su_out "dumpsys window" | grep -E 'mCurrentFocus|mFocusedApp' | head -3)
+    fi
+    # Nếu ROM không xuất được dumpsys focus thì trả về true để dùng kiểm tra PID + CPU
+    [ -z "$focus" ] && return 0
+    grep -q "$PACKAGE" <<< "$focus"
+}
 
 # ============================================================
 #   DỌN DẸP TIẾN TRÌNH KHI TẮT TOOL
@@ -552,20 +607,93 @@ rejoin_game() {
     LAST_RESTART_TIME=$launch_ts
     capture_screen
 
-    log "⏳ Đang chờ game khởi động (tối đa ${WAIT_AFTER_LAUNCH}s)..."
+    local max_total_wait=$((WAIT_AFTER_LAUNCH + EXTRA_LOADING_GRACE))
+    log "⏳ Đang chờ game khởi động (chuẩn ${WAIT_AFTER_LAUNCH}s, tự gia hạn tối đa ${max_total_wait}s nếu đang load)..."
+
     local waited=0
-    while [ "$waited" -lt "$WAIT_AFTER_LAUNCH" ]; do
-        sleep 5
-        waited=$((waited + 5))
+    local step=5
+    local dead_streak=0
+    local bg_streak=0
+    local last_ticks=0
+    local frozen_secs=0
+    local grace_notified=0
+
+    while [ "$waited" -lt "$max_total_wait" ]; do
+        sleep "$step"
+        waited=$((waited + step))
+
+        # 1. Nếu đã có heartbeat mới -> vào game thành công, thoát chờ ngay!
         if [ "$EARLY_EXIT_ON_HEARTBEAT" = "true" ] && [ -f "$HEARTBEAT_FILE" ]; then
             local hb
             hb=$(tr -d '\r\n' < "$HEARTBEAT_FILE" 2>/dev/null)
             if [[ "$hb" =~ ^[0-9]+$ ]] && [ "$hb" -ge "$launch_ts" ]; then
-                log "✅ Đã nhận heartbeat mới sau ${waited}s! Bắt đầu giám sát ngay."
-                break
+                log "✅ Đã vào game (nhận heartbeat mới sau ${waited}s)! Bắt đầu giám sát ngay."
+                return 0
+            fi
+        fi
+
+        # 2. Sau 20s đầu, kiểm tra Roblox còn sống không (nếu crash sớm thì thoát để rejoin ngay, khỏi đợi!)
+        local pid=""
+        if [ "$waited" -ge 20 ]; then
+            pid=$(get_roblox_pid)
+            if [ -z "$pid" ]; then
+                dead_streak=$((dead_streak + 1))
+                if [ "$dead_streak" -ge 2 ]; then
+                    log "💥 Phát hiện Roblox tự thoát/crash khi đang load (${waited}s)! Dừng chờ để rejoin ngay."
+                    return 1
+                fi
+                continue
+            else
+                dead_streak=0
+            fi
+        fi
+
+        # 3. Nếu đã qua mốc chờ chuẩn (180s) -> kiểm tra thông minh xem máy chậm có đang load thật không
+        if [ "$waited" -ge "$WAIT_AFTER_LAUNCH" ]; then
+            if [ -z "$pid" ]; then
+                pid=$(get_roblox_pid)
+                [ -z "$pid" ] && log "💥 Roblox không còn chạy sau ${waited}s!" && return 1
+            fi
+
+            # Kiểm tra Roblox có còn nằm trên màn hình chính không
+            if ! is_roblox_foreground; then
+                bg_streak=$((bg_streak + 1))
+                if [ "$bg_streak" -ge 2 ]; then
+                    log "⚠️ Roblox đã bị văng xuống nền (${waited}s) -> dừng gia hạn để rejoin."
+                    return 1
+                fi
+            else
+                bg_streak=0
+            fi
+
+            # Kiểm tra CPU ticks & RAM xem game có đang thật sự load tài nguyên không
+            local cur_ticks ram_mb delta
+            cur_ticks=$(get_roblox_cpu_ticks "$pid")
+            ram_mb=$(get_roblox_ram_mb "$pid")
+            delta=$((cur_ticks - last_ticks))
+            last_ticks=$cur_ticks
+
+            if [ "$grace_notified" -eq 0 ]; then
+                grace_notified=1
+                log "🐢 Quá ${WAIT_AFTER_LAUNCH}s nhưng Roblox vẫn đang chạy (PID=$pid, RAM=${ram_mb}MB) → tự động chờ load tiếp..."
+            elif [ "$delta" -gt 5 ]; then
+                frozen_secs=0
+                if [ $((waited % 20)) -eq 0 ]; then
+                    log "⏳ Đang load tiếp (${waited}/${max_total_wait}s) | CPU +${delta} ticks | RAM ${ram_mb}MB..."
+                fi
+            else
+                frozen_secs=$((frozen_secs + step))
+                log "⚠️ CPU Roblox ít hoạt động (${frozen_secs}/${FROZEN_CPU_LIMIT}s | RAM ${ram_mb}MB)..."
+                if [ "$frozen_secs" -ge "$FROZEN_CPU_LIMIT" ]; then
+                    log "🧊 Roblox bị đứng hình/treo cứng (${FROZEN_CPU_LIMIT}s không hoạt động CPU) → dừng chờ để rejoin!"
+                    return 1
+                fi
             fi
         fi
     done
+
+    log "⏰ Đã chờ tối đa ${max_total_wait}s nhưng vẫn chưa có heartbeat."
+    return 1
 }
 
 # ============================================================
@@ -631,6 +759,14 @@ while true; do
     CURRENT_TIME=$(date +%s)
     ELAPSED_TIME=$((CURRENT_TIME - LAST_RESTART_TIME))
 
+    # 0. Kiểm tra nhanh tiến trình Roblox: nếu bị văng/crash hẳn thì rejoin ngay (khỏi đợi hết 120s!)
+    if ! get_roblox_pid >/dev/null; then
+        log "💥 Roblox đã bị đóng/crash! Rejoin ngay lập tức..."
+        rejoin_game "Roblox bị crash / văng game"
+        FAIL_COUNT=0
+        continue
+    fi
+
     # 1. Kiểm tra heartbeat
     if [ ! -f "$HEARTBEAT_FILE" ]; then
         log "⚠️ KHÔNG TÌM THẤY HEARTBEAT!"
@@ -693,3 +829,4 @@ while true; do
     sleep "$CHECK_INTERVAL"
 done
 # === END OF SCRIPT ===
+
