@@ -1,9 +1,7 @@
 pkg install jq -y
-bash <(curl -fsSL https://gist.githubusercontent.com/zam2109/91b5882023083cc73262eff796e1e31d/raw/2010a27aee4bfa0648dc1837e2c9731dd4c99df0/gistfile1.txt) 2>&1 | tee -a "$LOG_FILE"
 #!/data/data/com.termux/files/usr/bin/bash
-
 # ============================================================
-#   🚀 AUTO REJOIN + CHECK & CHANGE ACCOUNT
+#   🚀 AUTO REJOIN + CHECK & CHANGE ACCOUNT (OPTIMIZED)
 #   Hỗ trợ file JSON có _bf trong tên
 # ============================================================
 
@@ -21,24 +19,30 @@ NC='\033[0m'
 PACKAGE="com.roblox.client"
 PLACE_ID="2753915549"
 
-WEBHOOK_URL="https://discord.com/api/webhooks/1529852143140339794/nR8HRF7GASiTclTcq1s_PU-LybE4VOvXEXMgt_hZSCx1i7pPFKjAlbMFkWcPkWdyhHXQ"
+# Dán link Discord Webhook của bạn vào đây
+WEBHOOK_URL="THAY_WEBHOOK_DISCORD_CUA_BAN_VAO_DAY"
 DEVICE_NAME="Device-$((RANDOM % 9000 + 1000))"
 
 WORKSPACE_DIR="/storage/emulated/0/Arceus X/workspace"
 HEARTBEAT_FILE="$WORKSPACE_DIR/heartbeat.txt"
 CHARACTER_FILE="$WORKSPACE_DIR/character_name.txt"
+COOKIE_LOGIN_URL="https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/Cookie%20login"
 
 CHECK_INTERVAL=10
+ACCOUNT_CHECK_INTERVAL=30     # Check account chuẩn mỗi 30 giây (không bị sót)
 MAX_TIMEOUT=120
 WAIT_AFTER_LAUNCH=180
+EARLY_EXIT_ON_HEARTBEAT="true" # true = vào game thấy heartbeat mới là giám sát luôn, khỏi chờ hết 180s
 
 ENABLE_AUTO_RESTART="true"
 AUTO_RESTART_INTERVAL=18004
 
 LOG_FILE="/sdcard/Download/auto_farm_log.txt"
+TMP_DIR="${TMPDIR:-$PREFIX/tmp}"
 LAST_RESTART_TIME=$(date +%s)
-CAPTURE_PID=""
+LAST_CHECK_TIME=0
 LAST_WEBHOOK_TIME=0
+CAPTURE_PID=""
 
 # ============================================================
 #   📋 CẤU HÌNH CHECK ITEM
@@ -58,68 +62,130 @@ MIN_LEVEL=2800
 AUTO_CHANGE_WHEN_DONE="true"
 
 # ============================================================
-#   LOG
+#   DỌN DẸP TIẾN TRÌNH KHI TẮT TOOL
+# ============================================================
+
+kill_capture() {
+    if [ -n "$CAPTURE_PID" ] && kill -0 "$CAPTURE_PID" 2>/dev/null; then
+        pkill -P "$CAPTURE_PID" 2>/dev/null
+        kill "$CAPTURE_PID" 2>/dev/null
+    fi
+    CAPTURE_PID=""
+}
+
+cleanup() {
+    kill_capture
+    exit 0
+}
+trap cleanup EXIT INT TERM
+
+# ============================================================
+#   LOG (TỰ XOAY LOG TRÁNH ĐẦY BỘ NHỚ)
 # ============================================================
 
 log() {
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" | tee -a "$LOG_FILE"
+    local msg="[$(date '+%Y-%m-%d %H:%M:%S')] $1"
+    if [ -w "$(dirname "$LOG_FILE")" ]; then
+        echo "$msg" | tee -a "$LOG_FILE"
+        # Cắt bớt log nếu vượt quá 3000 dòng
+        if [ -f "$LOG_FILE" ] && [ "$(wc -l < "$LOG_FILE" 2>/dev/null || echo 0)" -gt 3000 ]; then
+            tail -n 1500 "$LOG_FILE" > "${LOG_FILE}.tmp" && mv "${LOG_FILE}.tmp" "$LOG_FILE"
+        fi
+    else
+        echo "$msg"
+    fi
 }
 
 # ============================================================
-#   DISCORD WEBHOOK
+#   KIỂM TRA MÔI TRƯỜNG TỰ ĐỘNG
+# ============================================================
+
+ensure_deps() {
+    if ! command -v jq &>/dev/null; then
+        echo "🔧 Đang cài jq..."
+        pkg install -y jq >/dev/null 2>&1
+    fi
+    if ! command -v curl &>/dev/null; then
+        echo "🔧 Đang cài curl..."
+        pkg install -y curl >/dev/null 2>&1
+    fi
+    if ! su -c "id" &>/dev/null; then
+        echo -e "${RED}❌ Không có quyền Root (su)! Hãy bật Root trước khi chạy.${NC}"
+        exit 1
+    fi
+}
+
+# ============================================================
+#   DISCORD WEBHOOK (DÙNG JQ + CURL TERMUX CHUẨN JSON 100%)
 # ============================================================
 
 send_discord_webhook() {
+    [ -z "$WEBHOOK_URL" ] || [[ "$WEBHOOK_URL" == *"THAY_WEBHOOK"* ]] && return
+
     local title="$1"
     local message="$2"
-    local color="$3"
+    local color="${3:-65280}"
+    local ts
+    ts=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
 
-    su -c "curl -s -H 'Content-Type: application/json' -X POST -d '{
-        \"username\": \"Auto Farm Blox Fruit\",
-        \"embeds\": [{
-            \"title\": \"$title\",
-            \"description\": \"$message\",
-            \"color\": $color,
-            \"fields\": [
-                {\"name\": \"Tên máy\", \"value\": \"\`$DEVICE_NAME\`\", \"inline\": true},
-                {\"name\": \"Place ID\", \"value\": \"\`$PLACE_ID\`\", \"inline\": true}
-            ],
-            \"timestamp\": \"$(date -u +'%Y-%m-%dT%H:%M:%SZ')\"
-        }]
-    }' '$WEBHOOK_URL'" >/dev/null 2>&1 &
+    local payload
+    payload=$(jq -n \
+        --arg title "$title" \
+        --arg desc "$message" \
+        --argjson color "$color" \
+        --arg dev "\`$DEVICE_NAME\`" \
+        --arg pid "\`$PLACE_ID\`" \
+        --arg ts "$ts" \
+        '{
+            username: "Auto Farm Blox Fruit",
+            embeds: [{
+                title: $title,
+                description: $desc,
+                color: $color,
+                fields: [
+                    {name: "Tên máy", value: $dev, inline: true},
+                    {name: "Place ID", value: $pid, inline: true}
+                ],
+                timestamp: $ts
+            }]
+        }')
+
+    curl -fsS --max-time 15 -H "Content-Type: application/json" -X POST -d "$payload" "$WEBHOOK_URL" >/dev/null 2>&1 &
 }
 
 # ============================================================
-#   CHỤP ẢNH SAU 5 PHÚT
+#   CHỤP ẢNH SAU 5 PHÚT (KHÔNG ĐỂ LẠI TIẾN TRÌNH MỒ CÔI)
 # ============================================================
 
 capture_screen() {
-    # Dọn dẹp tiến trình chụp ảnh cũ
-    if [ -n "$CAPTURE_PID" ] && kill -0 "$CAPTURE_PID" 2>/dev/null; then
-        kill -9 "$CAPTURE_PID" 2>/dev/null
-    fi
+    [ -z "$WEBHOOK_URL" ] || [[ "$WEBHOOK_URL" == *"THAY_WEBHOOK"* ]] && return
+    kill_capture
 
     (
         sleep 300
         log "📸 Chụp màn hình sau 5 phút..."
-        
-        local TIMESTAMP=$(date +%s)
-        local SHOT_PATH="/data/local/tmp/screen_${TIMESTAMP}.png"
 
-        su -c "screencap -p $SHOT_PATH" 2>/dev/null
+        local ts
+        ts=$(date +%s)
+        local root_shot="/data/local/tmp/screen_${ts}.png"
+        local local_shot="$TMP_DIR/screen_${ts}.png"
 
-        if su -c "test -f $SHOT_PATH"; then
-            su -c "curl -s -X POST '$WEBHOOK_URL' \
-                -F 'payload_json={\"content\": \"📸 **MÀN HÌNH SAU 5 PHÚT** - Máy: \`$DEVICE_NAME\`\"}' \
-                -F 'file=@$SHOT_PATH'" >/dev/null 2>&1
-            
-            su -c "rm -f $SHOT_PATH" 2>/dev/null
-            log "✅ Đã gửi screenshot lên Discord."
+        su -c "screencap -p '$root_shot' && cp '$root_shot' '$local_shot' && chmod 644 '$local_shot' && rm -f '$root_shot'" 2>/dev/null
+
+        if [ -s "$local_shot" ]; then
+            local pjson
+            pjson=$(jq -n --arg c "📸 **MÀN HÌNH SAU 5 PHÚT** - Máy: \`$DEVICE_NAME\`" '{content: $c}')
+            if curl -fsS --max-time 30 -X POST "$WEBHOOK_URL" -F "payload_json=$pjson" -F "file=@$local_shot" >/dev/null 2>&1; then
+                log "✅ Đã gửi screenshot lên Discord."
+            else
+                log "⚠️ Chụp được ảnh nhưng gửi lên Discord thất bại."
+            fi
+            rm -f "$local_shot"
         else
             log "❌ Không thể chụp ảnh màn hình."
         fi
     ) &
-    
+
     CAPTURE_PID=$!
 }
 
@@ -128,21 +194,20 @@ capture_screen() {
 # ============================================================
 
 get_current_character() {
-    if [ ! -f "$CHARACTER_FILE" ]; then
-        echo ""
-        return 1
-    fi
-    
-    local file_time=$(stat -c %Y "$CHARACTER_FILE" 2>/dev/null)
-    local current_time=$(date +%s)
-    local time_diff=$((current_time - file_time))
-    
-    if [ $time_diff -gt 120 ]; then
-        echo ""
-        return 1
-    fi
-    
-    local name=$(cat "$CHARACTER_FILE" 2>/dev/null | tr -d '\n\r')
+    [ ! -f "$CHARACTER_FILE" ] && return 1
+
+    local file_time current_time time_diff
+    file_time=$(stat -c %Y "$CHARACTER_FILE" 2>/dev/null)
+    [[ ! "$file_time" =~ ^[0-9]+$ ]] && return 1
+
+    current_time=$(date +%s)
+    time_diff=$((current_time - file_time))
+    [ "$time_diff" -gt 120 ] && return 1
+
+    local name
+    name=$(tr -d '\n\r' < "$CHARACTER_FILE" 2>/dev/null)
+    [ -z "$name" ] && return 1
+
     echo "$name"
     return 0
 }
@@ -153,121 +218,102 @@ get_current_character() {
 
 find_character_json() {
     local character_name="$1"
-    
-    if [ -z "$character_name" ]; then
-        return 1
-    fi
-    
+    [ -z "$character_name" ] || [ ! -d "$WORKSPACE_DIR" ] && return 1
+
+    local found_file
+
     # Cách 1: Tìm file có tên chứa tên nhân vật
-    local found_file=$(find "$WORKSPACE_DIR" -name "*${character_name}*.json" -type f 2>/dev/null | head -1)
-    
+    found_file=$(find "$WORKSPACE_DIR" -maxdepth 2 -name "*${character_name}*.json" -type f 2>/dev/null | head -1)
     if [ -n "$found_file" ] && [ -f "$found_file" ]; then
         echo "$found_file"
         return 0
     fi
-    
+
     # Cách 2: Tìm file JSON có tên trong nội dung
-    found_file=$(find "$WORKSPACE_DIR" -name "*.json" -type f -exec grep -l "$character_name" {} \; 2>/dev/null | head -1)
-    
+    found_file=$(grep -rlF "$character_name" "$WORKSPACE_DIR" --include="*.json" 2>/dev/null | head -1)
     if [ -n "$found_file" ] && [ -f "$found_file" ]; then
         echo "$found_file"
         return 0
     fi
-    
-    # Cách 3: Tìm file JSON mới nhất (fallback)
-    found_file=$(find "$WORKSPACE_DIR" -name "*.json" -type f -printf "%T@ %p\n" 2>/dev/null | sort -nr | head -1 | cut -d' ' -f2-)
-    
+
+    # Cách 3: Fallback file JSON mới nhất trong 5 phút
+    found_file=$(find "$WORKSPACE_DIR" -maxdepth 2 -name "*.json" -type f -printf "%T@ %p\n" 2>/dev/null | sort -nr | head -1 | cut -d' ' -f2-)
     if [ -n "$found_file" ] && [ -f "$found_file" ]; then
-        local file_time=$(stat -c %Y "$found_file" 2>/dev/null)
-        local current_time=$(date +%s)
-        local time_diff=$((current_time - file_time))
-        
-        if [ $time_diff -lt 300 ]; then
+        local file_time
+        file_time=$(stat -c %Y "$found_file" 2>/dev/null)
+        if [[ "$file_time" =~ ^[0-9]+$ ]] && [ $(($(date +%s) - file_time)) -lt 300 ]; then
             echo "$found_file"
             return 0
         fi
     fi
-    
+
     return 1
 }
 
 # ============================================================
-#   ĐỌC DỮ LIỆU TỪ JSON
+#   CHUẨN HÓA SỐ AN TOÀN & ĐỌC DỮ LIỆU JSON
 # ============================================================
+
+to_int() {
+    local v="${1//,/}"
+    v="${v%%.*}"
+    v="${v//[^0-9]/}"
+    echo "${v:-0}"
+}
 
 read_json_data() {
     local json_file="$1"
-    
-    if [ ! -f "$json_file" ]; then
+    [ ! -f "$json_file" ] && return 1
+
+    # Kiểm tra file JSON hợp lệ trước (tránh đọc trúng lúc game đang ghi dở)
+    if ! jq empty "$json_file" >/dev/null 2>&1; then
+        log "⚠️ File JSON đang được ghi hoặc lỗi định dạng, bỏ qua lượt này."
         return 1
     fi
-    
-    # Thử lấy Username từ JSON trước
+
+    local raw_beli raw_level raw_frag raw_bounty
     USERNAME=$(jq -r '.Username // ""' "$json_file" 2>/dev/null)
-    
-    # Nếu không có Username trong JSON, lấy từ tên file
     if [ -z "$USERNAME" ] || [ "$USERNAME" = "null" ] || [ "$USERNAME" = "Unknown" ]; then
-        local filename=$(basename "$json_file" .json)
-        USERNAME=$(echo "$filename" | sed 's/_bf$//')
+        USERNAME=$(basename "$json_file" .json | sed 's/_bf$//')
     fi
-    
-    BELI=$(jq -r '.Beli // 0' "$json_file" 2>/dev/null | sed 's/,//g')
-    LEVEL=$(jq -r '.Level // 0' "$json_file" 2>/dev/null | sed 's/,//g')
-    FRAGMENTS=$(jq -r '.Fragments // 0' "$json_file" 2>/dev/null | sed 's/,//g')
+
+    raw_beli=$(jq -r '.Beli // 0' "$json_file" 2>/dev/null)
+    raw_level=$(jq -r '.Level // 0' "$json_file" 2>/dev/null)
+    raw_frag=$(jq -r '.Fragments // 0' "$json_file" 2>/dev/null)
+    raw_bounty=$(jq -r '.Bounty_Honor // 0' "$json_file" 2>/dev/null)
     RACE=$(jq -r '.Race // "Unknown"' "$json_file" 2>/dev/null)
-    BOUNTY=$(jq -r '.Bounty_Honor // 0' "$json_file" 2>/dev/null | sed 's/,//g')
-    
-    SWORDS=$(jq -r '.Swords[]?' "$json_file" 2>/dev/null)
-    ACCESSORIES=$(jq -r '.Accessories[]?' "$json_file" 2>/dev/null)
-    MATERIALS=$(jq -r '.Materials[]?' "$json_file" 2>/dev/null)
-    
-    # ============ THÊM PHẦN ĐỌC MELEE ============
-    MELEE=$(jq -r '.Melee[]?' "$json_file" 2>/dev/null)
-    
-    # ============ CHECK GODHUMAN TRONG MELEE ============
+
+    BELI=$(to_int "$raw_beli")
+    LEVEL=$(to_int "$raw_level")
+    FRAGMENTS=$(to_int "$raw_frag")
+    BOUNTY=$(to_int "$raw_bounty")
+
+    SWORDS=$(jq -r '.Swords[]? // empty' "$json_file" 2>/dev/null)
+    ACCESSORIES=$(jq -r '.Accessories[]? // empty' "$json_file" 2>/dev/null)
+    MATERIALS=$(jq -r '.Materials[]? // empty' "$json_file" 2>/dev/null)
+    MELEE=$(jq -r '.Melee[]? // empty' "$json_file" 2>/dev/null)
+
     HAS_GODHUMAN="false"
-    # Check trong Swords trước
-    if echo "$SWORDS" | grep -qi "godhuman" || echo "$SWORDS" | grep -qi "god human"; then
+    if printf '%s\n%s\n' "$SWORDS" "$MELEE" | grep -qiE "god ?human"; then
         HAS_GODHUMAN="true"
     fi
-    # Check trong Melee (QUAN TRỌNG)
-    if echo "$MELEE" | grep -qi "godhuman" || echo "$MELEE" | grep -qi "god human"; then
-        HAS_GODHUMAN="true"
-    fi
-    
+
     HAS_CURSED_DUAL="false"
-    if echo "$SWORDS" | grep -q "Cursed Dual Katana"; then
-        HAS_CURSED_DUAL="true"
-    fi
-    
+    grep -qi "Cursed Dual Katana" <<< "$SWORDS" && HAS_CURSED_DUAL="true"
+
     HAS_TUSHITA="false"
-    if echo "$SWORDS" | grep -q "Tushita"; then
-        HAS_TUSHITA="true"
-    fi
-    
+    grep -qi "Tushita" <<< "$SWORDS" && HAS_TUSHITA="true"
+
     HAS_YAMA="false"
-    if echo "$SWORDS" | grep -q "Yama"; then
-        HAS_YAMA="true"
-    fi
-    
+    grep -qi "Yama" <<< "$SWORDS" && HAS_YAMA="true"
+
     HAS_VALKYRIE="false"
-    if echo "$ACCESSORIES" | grep -q "Valkyrie Helm"; then
-        HAS_VALKYRIE="true"
-    fi
-    
+    grep -qi "Valkyrie Helm" <<< "$ACCESSORIES" && HAS_VALKYRIE="true"
+
     HAS_MIRROR_FRACTAL="false"
-    if echo "$MATERIALS" | grep -q "Mirror Fractal"; then
-        HAS_MIRROR_FRACTAL="true"
-    fi
-    
-    # Debug log
-    log "📊 Dữ liệu đọc được:"
-    log "   USERNAME: $USERNAME"
-    log "   BELI: $BELI"
-    log "   LEVEL: $LEVEL"
-    log "   MELEE: $MELEE"
-    log "   HAS_GODHUMAN: $HAS_GODHUMAN"
-    
+    grep -qi "Mirror Fractal" <<< "$MATERIALS" && HAS_MIRROR_FRACTAL="true"
+
+    log "📊 Đọc JSON: User=$USERNAME | Lv=$LEVEL | Beli=$BELI | Godhuman=$HAS_GODHUMAN"
     return 0
 }
 
@@ -278,7 +324,7 @@ read_json_data() {
 check_conditions() {
     local all_passed=true
     local result=""
-    
+
     result+="════════════════════════════════════════════\n"
     result+="📊 KẾT QUẢ CHECK ACCOUNT\n"
     result+="════════════════════════════════════════════\n"
@@ -288,88 +334,51 @@ check_conditions() {
     result+="💎 Fragments: $FRAGMENTS\n"
     result+="👥 Race: $RACE\n"
     result+="💰 Bounty: $BOUNTY\n\n"
-    
+
     if [ "$CHECK_BELI" = "true" ]; then
-        if [ $BELI -ge $MIN_BELI ]; then
+        if [ "$BELI" -ge "$MIN_BELI" ]; then
             result+="💰 Beli: ✅ $BELI >= $MIN_BELI\n"
         else
             result+="💰 Beli: ❌ $BELI < $MIN_BELI\n"
             all_passed=false
         fi
     fi
-    
+
     if [ "$CHECK_LEVEL" = "true" ]; then
-        if [ $LEVEL -ge $MIN_LEVEL ]; then
+        if [ "$LEVEL" -ge "$MIN_LEVEL" ]; then
             result+="📈 Level: ✅ $LEVEL >= $MIN_LEVEL\n"
         else
             result+="📈 Level: ❌ $LEVEL < $MIN_LEVEL\n"
             all_passed=false
         fi
     fi
-    
+
     if [ "$CHECK_GODHUMAN" = "true" ]; then
-        if [ "$HAS_GODHUMAN" = "true" ]; then
-            result+="🗡️ Godhuman: ✅ CÓ\n"
-        else
-            result+="🗡️ Godhuman: ❌ KHÔNG CÓ\n"
-            all_passed=false
-        fi
+        if [ "$HAS_GODHUMAN" = "true" ]; then result+="🗡️ Godhuman: ✅ CÓ\n"; else result+="🗡️ Godhuman: ❌ KHÔNG CÓ\n"; all_passed=false; fi
     fi
-    
     if [ "$CHECK_CURSED_DUAL" = "true" ]; then
-        if [ "$HAS_CURSED_DUAL" = "true" ]; then
-            result+="🗡️ Cursed Dual Katana: ✅ CÓ\n"
-        else
-            result+="🗡️ Cursed Dual Katana: ❌ KHÔNG CÓ\n"
-            all_passed=false
-        fi
+        if [ "$HAS_CURSED_DUAL" = "true" ]; then result+="🗡️ Cursed Dual Katana: ✅ CÓ\n"; else result+="🗡️ Cursed Dual Katana: ❌ KHÔNG CÓ\n"; all_passed=false; fi
     fi
-    
     if [ "$CHECK_TUSHITA" = "true" ]; then
-        if [ "$HAS_TUSHITA" = "true" ]; then
-            result+="🗡️ Tushita: ✅ CÓ\n"
-        else
-            result+="🗡️ Tushita: ❌ KHÔNG CÓ\n"
-            all_passed=false
-        fi
+        if [ "$HAS_TUSHITA" = "true" ]; then result+="🗡️ Tushita: ✅ CÓ\n"; else result+="🗡️ Tushita: ❌ KHÔNG CÓ\n"; all_passed=false; fi
     fi
-    
     if [ "$CHECK_YAMA" = "true" ]; then
-        if [ "$HAS_YAMA" = "true" ]; then
-            result+="🗡️ Yama: ✅ CÓ\n"
-        else
-            result+="🗡️ Yama: ❌ KHÔNG CÓ\n"
-            all_passed=false
-        fi
+        if [ "$HAS_YAMA" = "true" ]; then result+="🗡️ Yama: ✅ CÓ\n"; else result+="🗡️ Yama: ❌ KHÔNG CÓ\n"; all_passed=false; fi
     fi
-    
     if [ "$CHECK_VALKYRIE" = "true" ]; then
-        if [ "$HAS_VALKYRIE" = "true" ]; then
-            result+="🎩 Valkyrie Helm: ✅ CÓ\n"
-        else
-            result+="🎩 Valkyrie Helm: ❌ KHÔNG CÓ\n"
-            all_passed=false
-        fi
+        if [ "$HAS_VALKYRIE" = "true" ]; then result+="🎩 Valkyrie Helm: ✅ CÓ\n"; else result+="🎩 Valkyrie Helm: ❌ KHÔNG CÓ\n"; all_passed=false; fi
     fi
-    
     if [ "$CHECK_MIRROR_FRACTAL" = "true" ]; then
-        if [ "$HAS_MIRROR_FRACTAL" = "true" ]; then
-            result+="🪞 Mirror Fractal: ✅ CÓ\n"
-        else
-            result+="🪞 Mirror Fractal: ❌ KHÔNG CÓ\n"
-            all_passed=false
-        fi
+        if [ "$HAS_MIRROR_FRACTAL" = "true" ]; then result+="🪞 Mirror Fractal: ✅ CÓ\n"; else result+="🪞 Mirror Fractal: ❌ KHÔNG CÓ\n"; all_passed=false; fi
     fi
-    
+
     result+="\n"
     if [ "$all_passed" = true ]; then
-        result+="🎉 KẾT LUẬN: ACCOUNT ĐẠT YÊU CẦU!\n"
-        result+="════════════════════════════════════════════\n"
+        result+="🎉 KẾT LUẬN: ACCOUNT ĐẠT YÊU CẦU!\n════════════════════════════════════════════\n"
         echo -e "$result"
         return 0
     else
-        result+="❌ KẾT LUẬN: ACCOUNT CHƯA ĐẠT YÊU CẦU!\n"
-        result+="════════════════════════════════════════════\n"
+        result+="❌ KẾT LUẬN: ACCOUNT CHƯA ĐẠT YÊU CẦU!\n════════════════════════════════════════════\n"
         echo -e "$result"
         return 1
     fi
@@ -381,142 +390,112 @@ check_conditions() {
 
 change_account() {
     log "🔄 Đang đổi account: $USERNAME"
-    
-    # Gửi webhook thông báo change account
-    local msg="🔄 **ĐANG ĐỔI ACCOUNT**\n"
-    msg+="👤 Từ: **$USERNAME**\n"
-    msg+="💰 Beli: $BELI\n"
-    msg+="📈 Level: $LEVEL\n"
-    msg+="⏰ Thời gian: $(date '+%H:%M:%S')"
+
+    local msg
+    msg=$(printf "🔄 **ĐANG ĐỔI ACCOUNT**\n👤 Từ: **%s**\n💰 Beli: %s\n📈 Level: %s\n⏰ Thời gian: %s" \
+        "$USERNAME" "$BELI" "$LEVEL" "$(date '+%H:%M:%S')")
     send_discord_webhook "🔄 ĐỔI ACCOUNT" "$msg" 16711680
-    
+
     su -c "am force-stop $PACKAGE" 2>/dev/null
     sleep 3
-    
-    bash <(curl -s https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/Cookie%20login?$(date +%s))
-    
-    rm -f "$CHARACTER_FILE" 2>/dev/null
-    rm -f "$HEARTBEAT_FILE" 2>/dev/null
-    
-    log "⏳ Chờ 5 giây để game load..."
+
+    local tmp_login="$TMP_DIR/cookie_login.sh"
+    if curl -fsSL --retry 3 --connect-timeout 10 "${COOKIE_LOGIN_URL}?t=$(date +%s)" -o "$tmp_login" && [ -s "$tmp_login" ]; then
+        bash "$tmp_login"
+        rm -f "$tmp_login"
+    else
+        log "❌ Không tải được script Cookie login!"
+    fi
+
+    rm -f "$CHARACTER_FILE" "$HEARTBEAT_FILE" 2>/dev/null
+    log "⏳ Chờ 5 giây sau khi đổi account..."
     sleep 5
-    
-    # Sau khi change, chụp ảnh
-    capture_screen
 }
 
 # ============================================================
-#   REJOIN GAME
+#   REJOIN GAME (HỖ TRỢ THOÁT CHỜ SỚM KHI THẤY HEARTBEAT MỚI)
 # ============================================================
 
 rejoin_game() {
     local reason="$1"
     log "🔄 Rejoin Game... Lý do: $reason"
-    
+
     send_discord_webhook "🔄 Rejoin Game" "Lý do: **$reason**" 16711680
 
     su -c "am force-stop $PACKAGE" 2>/dev/null
     sleep 3
 
     rm -f "$HEARTBEAT_FILE" 2>/dev/null
+    local launch_ts
+    launch_ts=$(date +%s)
 
-    su -c "am start -a android.intent.action.VIEW -d 'roblox://placeId=$PLACE_ID' -f 0x10008000" 2>/dev/null
+    su -c "am start -a android.intent.action.VIEW -d 'roblox://placeId=$PLACE_ID' -f 0x10008000" >/dev/null 2>&1
 
-    LAST_RESTART_TIME=$(date +%s)
-    log "⏳ Chờ $WAIT_AFTER_LAUNCH giây để vào game..."
-    
-    # Chụp ảnh sau khi rejoin
+    LAST_RESTART_TIME=$launch_ts
     capture_screen
-    
-    sleep $WAIT_AFTER_LAUNCH
+
+    log "⏳ Đang chờ game khởi động (tối đa ${WAIT_AFTER_LAUNCH}s)..."
+    local waited=0
+    while [ "$waited" -lt "$WAIT_AFTER_LAUNCH" ]; do
+        sleep 5
+        waited=$((waited + 5))
+        if [ "$EARLY_EXIT_ON_HEARTBEAT" = "true" ] && [ -f "$HEARTBEAT_FILE" ]; then
+            local hb
+            hb=$(tr -d '\r\n' < "$HEARTBEAT_FILE" 2>/dev/null)
+            if [[ "$hb" =~ ^[0-9]+$ ]] && [ "$hb" -ge "$launch_ts" ]; then
+                log "✅ Đã nhận heartbeat mới sau ${waited}s! Bắt đầu giám sát ngay."
+                break
+            fi
+        fi
+    done
 }
 
 # ============================================================
 #   CHECK ACCOUNT VÀ GỬI WEBHOOK
 # ============================================================
 
+build_status_msg() {
+    local header="$1"
+    printf "%s\n👤 Username: **%s**\n💰 Beli: %s\n📈 Level: %s\n🗡️ Godhuman: %s\n🗡️ Cursed Dual: %s\n🗡️ Tushita: %s\n🗡️ Yama: %s\n🎩 Valkyrie: %s\n🪞 Mirror Fractal: %s" \
+        "$header" "$USERNAME" "$BELI" "$LEVEL" "$HAS_GODHUMAN" "$HAS_CURSED_DUAL" "$HAS_TUSHITA" "$HAS_YAMA" "$HAS_VALKYRIE" "$HAS_MIRROR_FRACTAL"
+}
+
 check_account() {
-    log "🔍 Đang kiểm tra..."
-    
-    local CHARACTER_NAME=$(get_current_character)
-    
+    log "🔍 Đang kiểm tra account..."
+
+    local CHARACTER_NAME
+    CHARACTER_NAME=$(get_current_character)
     if [ -z "$CHARACTER_NAME" ]; then
         log "⏳ Chưa có tên nhân vật (đợi script ghi file)..."
         return 2
     fi
-    
+
     log "👤 Nhân vật: $CHARACTER_NAME"
-    
-    local JSON_FILE=$(find_character_json "$CHARACTER_NAME")
-    
+
+    local JSON_FILE
+    JSON_FILE=$(find_character_json "$CHARACTER_NAME")
     if [ -z "$JSON_FILE" ] || [ ! -f "$JSON_FILE" ]; then
         log "❌ Không tìm thấy file JSON cho: $CHARACTER_NAME"
         return 1
     fi
-    
+
     log "📁 File JSON: $(basename "$JSON_FILE")"
-    
     if ! read_json_data "$JSON_FILE"; then
-        log "❌ Lỗi đọc file JSON!"
         return 1
     fi
-    
-    echo ""
-    echo -e "${CYAN}════════════════════════════════════════════${NC}"
-    echo -e "${GREEN}📊 THÔNG TIN ACCOUNT${NC}"
-    echo -e "${CYAN}════════════════════════════════════════════${NC}"
-    echo -e "${GREEN}👤 Username:${NC} $USERNAME"
-    echo -e "${GREEN}💰 Beli:${NC} $BELI"
-    echo -e "${GREEN}📈 Level:${NC} $LEVEL"
-    echo -e "${GREEN}💎 Fragments:${NC} $FRAGMENTS"
-    echo -e "${GREEN}🗡️ Godhuman:${NC} $HAS_GODHUMAN"
-    echo -e "${GREEN}🗡️ Cursed Dual:${NC} $HAS_CURSED_DUAL"
-    echo -e "${GREEN}🗡️ Tushita:${NC} $HAS_TUSHITA"
-    echo -e "${GREEN}🗡️ Yama:${NC} $HAS_YAMA"
-    echo -e "${GREEN}🎩 Valkyrie:${NC} $HAS_VALKYRIE"
-    echo -e "${GREEN}🪞 Mirror Fractal:${NC} $HAS_MIRROR_FRACTAL"
-    echo -e "${CYAN}════════════════════════════════════════════${NC}"
-    echo ""
-    
-    # Kiểm tra điều kiện
+
     if check_conditions; then
         log "✅ Account đạt yêu cầu!"
-        
-        # Gửi webhook thông báo đạt yêu cầu
-        local msg="✅ **ACCOUNT ĐẠT YÊU CẦU!**\n"
-        msg+="👤 Username: **$USERNAME**\n"
-        msg+="💰 Beli: $BELI\n"
-        msg+="📈 Level: $LEVEL\n"
-        msg+="🗡️ Godhuman: $HAS_GODHUMAN\n"
-        msg+="🗡️ Cursed Dual: $HAS_CURSED_DUAL\n"
-        msg+="🗡️ Tushita: $HAS_TUSHITA\n"
-        msg+="🗡️ Yama: $HAS_YAMA\n"
-        msg+="🎩 Valkyrie: $HAS_VALKYRIE\n"
-        msg+="🪞 Mirror Fractal: $HAS_MIRROR_FRACTAL"
-        send_discord_webhook "✅ ĐẠT YÊU CẦU" "$msg" 65280
-        
+        send_discord_webhook "✅ ĐẠT YÊU CẦU" "$(build_status_msg '✅ **ACCOUNT ĐẠT YÊU CẦU!**')" 65280
         return 0
     else
         log "❌ Account chưa đạt yêu cầu!"
-        
-        # Gửi webhook thông báo chưa đạt (mỗi 5 phút)
-        local current_time=$(date +%s)
-        if [ $((current_time - LAST_WEBHOOK_TIME)) -ge 300 ]; then
-            LAST_WEBHOOK_TIME=$current_time
-            
-            local msg="❌ **ACCOUNT CHƯA ĐẠT YÊU CẦU**\n"
-            msg+="👤 Username: **$USERNAME**\n"
-            msg+="💰 Beli: $BELI\n"
-            msg+="📈 Level: $LEVEL\n"
-            msg+="🗡️ Godhuman: $HAS_GODHUMAN\n"
-            msg+="🗡️ Cursed Dual: $HAS_CURSED_DUAL\n"
-            msg+="🗡️ Tushita: $HAS_TUSHITA\n"
-            msg+="🗡️ Yama: $HAS_YAMA\n"
-            msg+="🎩 Valkyrie: $HAS_VALKYRIE\n"
-            msg+="🪞 Mirror Fractal: $HAS_MIRROR_FRACTAL"
-            send_discord_webhook "❌ CHƯA ĐẠT" "$msg" 16711680
+        local now
+        now=$(date +%s)
+        if [ $((now - LAST_WEBHOOK_TIME)) -ge 300 ]; then
+            LAST_WEBHOOK_TIME=$now
+            send_discord_webhook "❌ CHƯA ĐẠT" "$(build_status_msg '❌ **ACCOUNT CHƯA ĐẠT YÊU CẦU**')" 16711680
         fi
-        
         return 1
     fi
 }
@@ -525,30 +504,28 @@ check_account() {
 #   🚀 MAIN
 # ============================================================
 
+ensure_deps
+
 echo -e "${BLUE}═══════════════════════════════════════════════${NC}"
-echo -e "${GREEN}    🤖 AUTO REJOIN + CHECK & CHANGE${NC}"
+echo -e "${GREEN}    🤖 AUTO REJOIN + CHECK & CHANGE (OPTIMIZED)${NC}"
 echo -e "${BLUE}═══════════════════════════════════════════════${NC}"
 echo -e "${CYAN}    🆔 Máy: $DEVICE_NAME${NC}"
 echo -e "${CYAN}    📋 Place ID: $PLACE_ID${NC}"
 echo -e "${BLUE}═══════════════════════════════════════════════${NC}"
 echo ""
 
-log "🚀 Tool bắt đầu hoạt động trên $DEVICE_NAME..."
-log "📋 Config: Beli >= $MIN_BELI, Level >= $MIN_LEVEL"
-
+log "🚀 Tool bắt đầu hoạt động trên $DEVICE_NAME | Config: Beli >= $MIN_BELI, Level >= $MIN_LEVEL"
 send_discord_webhook "🚀 Tool Auto Farm khởi động" "Đang giám sát game trên thiết bị." 65280
 
-# Rejoin lần đầu
 rejoin_game "Khởi động ban đầu"
 
-# Vòng lặp chính
 FAIL_COUNT=0
 
 while true; do
     CURRENT_TIME=$(date +%s)
     ELAPSED_TIME=$((CURRENT_TIME - LAST_RESTART_TIME))
 
-    # Kiểm tra heartbeat
+    # 1. Kiểm tra heartbeat
     if [ ! -f "$HEARTBEAT_FILE" ]; then
         log "⚠️ KHÔNG TÌM THẤY HEARTBEAT!"
         rejoin_game "Không tìm thấy heartbeat.txt"
@@ -556,12 +533,10 @@ while true; do
         continue
     fi
 
-    LAST_HEARTBEAT=$(cat "$HEARTBEAT_FILE" 2>/dev/null | tr -d '\r\n')
-
+    LAST_HEARTBEAT=$(tr -d '\r\n' < "$HEARTBEAT_FILE" 2>/dev/null)
     if [[ "$LAST_HEARTBEAT" =~ ^[0-9]+$ ]]; then
         TIME_DIFF=$((CURRENT_TIME - LAST_HEARTBEAT))
-
-        if [ $TIME_DIFF -gt $MAX_TIMEOUT ]; then
+        if [ "$TIME_DIFF" -gt "$MAX_TIMEOUT" ]; then
             log "⚠️ MẤT KẾT NỐI (${TIME_DIFF}s > ${MAX_TIMEOUT}s)!"
             rejoin_game "Mất kết nối Heartbeat"
             FAIL_COUNT=0
@@ -576,29 +551,30 @@ while true; do
         continue
     fi
 
-    # Restart định kỳ
-    if [ "$ENABLE_AUTO_RESTART" = "true" ] && [ $ELAPSED_TIME -ge $AUTO_RESTART_INTERVAL ]; then
+    # 2. Restart định kỳ
+    if [ "$ENABLE_AUTO_RESTART" = "true" ] && [ "$ELAPSED_TIME" -ge "$AUTO_RESTART_INTERVAL" ]; then
         log "⏰ Restart định kỳ!"
         rejoin_game "Restart định kỳ ($AUTO_RESTART_INTERVAL giây)"
         FAIL_COUNT=0
         continue
     fi
 
-    # Check account mỗi 30 giây
-    if [ $((CURRENT_TIME % 30)) -lt 5 ]; then
+    # 3. Check account đều đặn mỗi 30 giây (đã sửa lỗi modulo bị bỏ sót)
+    if [ $((CURRENT_TIME - LAST_CHECK_TIME)) -ge "$ACCOUNT_CHECK_INTERVAL" ]; then
+        LAST_CHECK_TIME=$CURRENT_TIME
         check_account
         RESULT=$?
-        
-        if [ $RESULT -eq 0 ]; then
+
+        if [ "$RESULT" -eq 0 ]; then
             if [ "$AUTO_CHANGE_WHEN_DONE" = "true" ]; then
-                log "🎯 Đủ điều kiện! Change acc..."
+                log "🎯 Đủ điều kiện! Đổi account..."
                 change_account
                 rejoin_game "Sau change account"
                 FAIL_COUNT=0
             fi
-        elif [ $RESULT -eq 2 ]; then
+        elif [ "$RESULT" -eq 2 ]; then
             FAIL_COUNT=$((FAIL_COUNT + 1))
-            if [ $FAIL_COUNT -gt 10 ]; then
+            if [ "$FAIL_COUNT" -ge 10 ]; then
                 log "⚠️ Không có tên nhân vật sau 5 phút! Rejoin..."
                 rejoin_game "Không có tên nhân vật"
                 FAIL_COUNT=0
@@ -608,5 +584,5 @@ while true; do
         fi
     fi
 
-    sleep $CHECK_INTERVAL
+    sleep "$CHECK_INTERVAL"
 done
