@@ -1,10 +1,20 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # ============================================================
-# AUTO ROBLOX - TỰ ĐỘNG FULL (OPTIMIZED)
+# AUTO ROBLOX - TỰ ĐỘNG FULL (OPTIMIZED - FIXED TTY)
 # ============================================================
 
 export DEBIAN_FRONTEND=noninteractive
 export PATH="$PREFIX/bin:$PATH"
+
+# Hàm gọi Root an toàn (chặn stdin để su không làm hỏng bàn phím/TTY Termux)
+run_su() {
+    su -c "$1" </dev/null
+    local rc=$?
+    stty sane </dev/tty 2>/dev/null
+    return $rc
+}
+
+stty sane </dev/tty 2>/dev/null
 
 echo "═══════════════════════════════════════════════"
 echo "    🤖 AUTO ROBLOX - TỰ ĐỘNG FULL (OPTIMIZED)"
@@ -18,10 +28,10 @@ PACKAGE="com.roblox.client"
 PLACE_ID="2753915549"
 COOKIE_FILE_NAME="cookie.txt"
 AUTOEXEC_SCRIPT_NAME="Script.lua"
-SCRIPT_FILES=("yumy.txt") # Thêm tên file khác vào đây nếu cần, ví dụ: ("yumy.txt" "script2.lua")
+SCRIPT_FILES=("yumy.txt")
 
 WAIT_PACKAGE_CHECK=5
-MAX_PACKAGE_CHECKS=24     # Tối đa 2 phút (24 * 5s) để tránh treo vô hạn
+MAX_PACKAGE_CHECKS=24
 MAX_RETRY=3
 ENABLE_LOGGING="true"
 
@@ -32,15 +42,12 @@ CODEX_AUTOEXEC="/storage/emulated/0/Arceus X/Autoexec"
 MT_APK="MT_2.26.2.apk"
 TMP_DIR="${TMPDIR:-$PREFIX/tmp}"
 
-# Các URL script từ GitHub của bạn
 TOOL1_URL="https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/tool%20auto%20dowload%20codex"
 COOKIE_LOGIN_URL="https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/Cookie%20login"
 LUA_SCRIPT_URL="https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/script"
 AUTO_REJOIN_URL="https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/Auto%20rejoin%20roblox"
-# Khuyến nghị: tự copy nội dung gist về repo GitHub riêng của bạn rồi thay URL bên dưới
 EXTRA_GIST_URL="https://gist.githubusercontent.com/zam2109/91b5882023083cc73262eff796e1e31d/raw/2010a27aee4bfa0648dc1837e2c9731dd4c99df0/gistfile1.txt"
 
-# ====== HÀM LOG AN TOÀN ======
 log() {
     [ "$ENABLE_LOGGING" != "true" ] && return
     local msg="[$(date '+%H:%M:%S')] $1"
@@ -51,7 +58,6 @@ log() {
     fi
 }
 
-# ====== HÀM TẢI FILE AN TOÀN (CÓ RETRY & BẮT LỖI HTTP) ======
 download_file() {
     local url="$1"
     local out="$2"
@@ -79,6 +85,7 @@ run_remote_bash() {
         bash "$tmp_sh"
         local rc=$?
         rm -f "$tmp_sh"
+        stty sane </dev/tty 2>/dev/null
         return $rc
     else
         log "❌ Không tải được script $name từ mạng!"
@@ -95,6 +102,7 @@ run_tool1() {
     if download_file "$TOOL1_URL" "$tmp_py"; then
         python3 "$tmp_py"
         rm -f "$tmp_py"
+        stty sane </dev/tty 2>/dev/null
         log "✅ Tool 1 thực thi xong!"
         return 0
     else
@@ -104,17 +112,16 @@ run_tool1() {
 }
 
 # ============================================================
-# KIỂM TRA ROOT & CÀI ĐẶT MÔI TRƯỜNG (KHÔNG CHẠY TRÙNG)
+# KIỂM TRA ROOT & CÀI ĐẶT MÔI TRƯỜNG
 # ============================================================
 echo "🔧 KIỂM TRA ROOT & CÀI ĐẶT MÔI TRƯỜNG..."
 
-if ! su -c "id" &>/dev/null; then
+if ! run_su "id" &>/dev/null; then
     echo "❌ Không có quyền Root (su)! Hãy bật Root cho Termux trước."
     exit 1
 fi
 echo "✅ Đã có quyền Root!"
 
-# Setup storage và đợi thư mục /sdcard/Download sẵn sàng
 if [ ! -w "$DOWNLOAD" ]; then
     echo "📂 Đang cấp quyền bộ nhớ (termux-setup-storage)..."
     yes | termux-setup-storage &>/dev/null
@@ -122,17 +129,16 @@ if [ ! -w "$DOWNLOAD" ]; then
         [ -w "$DOWNLOAD" ] && break
         sleep 1
     done
-    # Nếu Android chưa bật quyền storage, cấp qua su luôn
     if [ ! -w "$DOWNLOAD" ]; then
-        su -c "pm grant com.termux android.permission.READ_EXTERNAL_STORAGE" 2>/dev/null
-        su -c "pm grant com.termux android.permission.WRITE_EXTERNAL_STORAGE" 2>/dev/null
+        run_su "pm grant com.termux android.permission.READ_EXTERNAL_STORAGE" 2>/dev/null
+        run_su "pm grant com.termux android.permission.WRITE_EXTERNAL_STORAGE" 2>/dev/null
         sleep 1
     fi
 fi
 
-# Chỉ update & cài các gói còn thiếu (không chạy apt + pkg trùng nhau)
 NEED_PKGS=()
 command -v python3 &>/dev/null || NEED_PKGS+=(python)
+command -v pip     &>/dev/null || NEED_PKGS+=(python-pip)
 command -v sqlite3 &>/dev/null || NEED_PKGS+=(sqlite)
 command -v curl    &>/dev/null || NEED_PKGS+=(curl)
 command -v wget    &>/dev/null || NEED_PKGS+=(wget)
@@ -189,17 +195,17 @@ else
 fi
 
 # ============================================================
-# PHASE 2: MỞ ROBLOX & KIỂM TRA THƯ MỤC PACKAGE (CÓ TIMEOUT)
+# PHASE 2: MỞ ROBLOX & KIỂM TRA THƯ MỤC PACKAGE
 # ============================================================
 echo ""
 echo "🚀 [2/4] MỞ ROBLOX ĐỂ KHỞI TẠO PACKAGE..."
-su -c "am force-stop $PACKAGE" 2>/dev/null
+run_su "am force-stop $PACKAGE" 2>/dev/null
 sleep 1
-su -c "monkey -p $PACKAGE -c android.intent.category.LAUNCHER 1" &>/dev/null
+run_su "monkey -p $PACKAGE -c android.intent.category.LAUNCHER 1" &>/dev/null
 
 PACKAGE_FOUND=0
 for ((c = 1; c <= MAX_PACKAGE_CHECKS; c++)); do
-    if su -c "[ -d /data/data/$PACKAGE ]" 2>/dev/null; then
+    if run_su "[ -d /data/data/$PACKAGE ]" 2>/dev/null; then
         log "✅ Đã phát hiện /data/data/$PACKAGE (lần kiểm tra $c)!"
         PACKAGE_FOUND=1
         break
@@ -214,23 +220,29 @@ if [ "$PACKAGE_FOUND" -eq 0 ]; then
 fi
 
 # ============================================================
-# PHASE 3: NHẬP COOKIE (ĐÃ SỬA LỖI ENTER 2 LẦN & LỌC CRLF)
+# PHASE 3: NHẬP COOKIE (KHÔI PHỤC TTY & ĐỌC TRỰC TIẾP TỪ /dev/tty)
 # ============================================================
+stty sane </dev/tty 2>/dev/null
+
 echo ""
 echo "═══════════════════════════════════════════════"
 echo "    🍪 [3/4] DÁN COOKIE VÀO ĐÂY"
 echo "═══════════════════════════════════════════════"
 echo "   - Dán 1 hoặc nhiều dòng cookie vào đây"
-echo "   - Nhấn Enter 2 lần (hoặc Ctrl+D) để kết thúc"
+echo "   - Nhấn Enter 2 lần (hoặc gõ done rồi Enter) để kết thúc"
 echo ""
 
 : > "$COOKIE_FILE"
 COOKIE_COUNT=0
 EMPTY_COUNT=0
 
-while IFS= read -r line; do
-    # Xóa ký tự \r nếu dán từ Windows/Discord
+exec 3</dev/tty
+while IFS= read -r line <&3; do
     line="${line%$'\r'}"
+
+    if [[ "${line,,}" == "done" ]]; then
+        break
+    fi
 
     if [ -z "${line// }" ]; then
         EMPTY_COUNT=$((EMPTY_COUNT + 1))
@@ -254,6 +266,7 @@ while IFS= read -r line; do
         echo "   ⚠️ Dòng không hợp lệ, bỏ qua: ${line:0:50}..."
     fi
 done
+exec 3<&-
 
 if [ "$COOKIE_COUNT" -eq 0 ]; then
     log "❌ Không có cookie hợp lệ nào được nhập! Dừng script."
@@ -263,7 +276,7 @@ fi
 log "✅ Đã lưu $COOKIE_COUNT cookie hợp lệ vào $COOKIE_FILE"
 
 # ============================================================
-# PHASE 4: COOKIE LOGIN + AUTOEXEC SCRIPT (ĐÃ SỬA TÊN FILE)
+# PHASE 4: COOKIE LOGIN + AUTOEXEC SCRIPT
 # ============================================================
 echo ""
 echo "🔐 [4/4] CHẠY COOKIE LOGIN & COPY AUTOEXEC..."
@@ -272,20 +285,18 @@ run_remote_bash "$COOKIE_LOGIN_URL" "cookie_login"
 log "✅ Đã chạy xong Cookie Login!"
 sleep 1
 
-# Tạo thư mục Autoexec 1 lần duy nhất
 mkdir -p "$CODEX_AUTOEXEC"
 chmod 777 "$CODEX_AUTOEXEC" 2>/dev/null
-su -c "chmod 777 \"$CODEX_AUTOEXEC\"" 2>/dev/null
+run_su "chmod 777 \"$CODEX_AUTOEXEC\"" 2>/dev/null
 
 fix_android_file() {
     local target="$1"
     chmod 666 "$target" 2>/dev/null
-    su -c "chmod 666 \"$target\"" 2>/dev/null
-    su -c "chcon u:object_r:media_rw:s0 \"$target\"" 2>/dev/null
+    run_su "chmod 666 \"$target\"" 2>/dev/null
+    run_su "chcon u:object_r:media_rw:s0 \"$target\"" 2>/dev/null
     am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file://$target" &>/dev/null
 }
 
-# Tạo file Autoexec Script.lua và cấp quyền đúng chính file đó
 MAIN_LUA="$CODEX_AUTOEXEC/$AUTOEXEC_SCRIPT_NAME"
 cat << EOF > "$MAIN_LUA"
 loadstring(game:HttpGet("$LUA_SCRIPT_URL"))()
@@ -293,7 +304,6 @@ EOF
 fix_android_file "$MAIN_LUA"
 log "✅ Đã tạo & phân quyền: $AUTOEXEC_SCRIPT_NAME"
 
-# Copy các file script phụ từ Download
 for fname in "${SCRIPT_FILES[@]}"; do
     [ -z "$fname" ] && continue
     if [ -f "$DOWNLOAD/$fname" ]; then
@@ -307,7 +317,7 @@ for fname in "${SCRIPT_FILES[@]}"; do
 done
 
 sync
-su -c "sync" 2>/dev/null
+run_su "sync" 2>/dev/null
 
 # ============================================================
 # SCRIPT BỔ SUNG & AUTO REJOIN
