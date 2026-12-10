@@ -1,52 +1,29 @@
-loadstring(game:HttpGet("https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/checkonline"))()
-repeat wait() until game:IsLoaded() and game.Players.LocalPlayer 
-getgenv().Key = "8f8561aabaf1d632b3f8f1f6"
-getgenv().__BANANA_SCRIPT_ROUTE = "kaitunbf"
-Config = {
-    Team = "Pirates",
-    FastTween = true,
-    AutoHop = false,
-    HopWhenIdle = true,
-    FpsBoost = true,
-    FpsCap = 60,
-    BlockAcc = true,
-    BlackScreen = false,
-    FarmBoneForx2EXP = false,
-    WebhookEnabled = true,
-    WebhookUrl = "https://discord.com/api/webhooks/1580225986610593895/XrPRNyICBr2vQxN_4WZAOKWYXRHYsgTfSoPmWB3W9B6i42DZfGTVpRtc-GIdyAPQoWZQ",
-    WebhookIntervalMinutes = 5,
-    GetItems = {
-        Sword = {
-            ["Saber"] = false,
-            ["Gravity Blade"] = false,
-            ["Rengoku"] = false,
-            ["Soul Cane"] = false,
-            ["Bisento"] = false,
-            ["Midnight Blade"] = false,
-            ["Buddy Sword"] = false,
-            ["Spikey Trident"] = false,
-            ["Hallow Scythe"] = false,
-            ["Cursed Dual Katana"] = true
-        },
-        Gun = {
-            ["Serpent Bow"] = false,
-            ["Skull Guitar"] = false
-        },
-        Accessory = {
-            ["Ghoul Mask"] = false,
-            ["Pilot Helmet"] = false,
-            ["Lei"] = false
-        },
-        Race = {
-            ["Race V2"] = false
-        }
-    },
-    BuyHaki = {
-        ["Enhancement"] = true,
-        ["Skyjump"] = true,
-        ["Flash Step"] = true,
-        ["Observation"] = true,
-        ["Legendary Haki"] = false,
-    }
-}
-return loadstring(game:HttpGet("https://banana-hub.xyz/loader/banana.lua"))()
+getgenv().Configs = {
+    ["Key"] = "REALKID"; -- Để trống để dùng key đã lưu hoặc nhập qua UI
+    ["Quest"] = {
+        ["Evo Race V1"] = false;
+        ["Evo Race V2"] = false;
+        ["RGB Haki"] = false;
+        ["Pull Lerver"] = true; -- Bật gạt cần
+    };
+    GetMelee = true; -- Bật cày võ để lấy Godhuman
+    Sword = {
+        "Yama";
+        "Tushita";
+        "Cursed Dual Katana"; -- Chỉ lấy Song Kiếm và nguyên liệu cần thiết
+    };
+    Gun = {
+        -- Để trống để bỏ qua farm súng
+    };
+    ["Auto Active Race V4"] = true;
+    ["FPS Limit"] = 60;
+    ["Auto Load"] = true;
+    ["Boost FPS"] = true;
+    ["Hop Fruits"] = true; -- Giữ nguyên để tự tìm trái 1M lên Sea 3 nếu chưa lên
+    ["Hop Near"] = {Enabled = false; Distance = 500;};
+    ["Webhook"] = {
+        ["URL"] = "";
+        ["Interval"] = 300;
+    };
+};
+loadstring(game:HttpGet("https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/kaitun.lua"))()
