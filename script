@@ -1,29 +1,19 @@
 loadstring(game:HttpGet("https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/checkonline"))()
-getgenv().Configs = {
-    ["Key"] = "TRAU_0F5E678527B6759F4ACA64A4E7145EB0471BE3957799CBBC"; -- Để trống để dùng key đã lưu hoặc nhập qua UI
-    ["Quest"] = {
-        ["Evo Race V1"] = true;
-        ["Evo Race V2"] = true;
-        ["RGB Haki"] = false;
-        ["Pull Lerver"] = true;
-    };
-    GetMelee = true; -- false để bỏ qua mua võ và cày mastery võ
-    Sword = {
-        "Yama";
-        "Tushita";
-        "Cursed Dual Katana";
-    };
-    Gun = {
-            };
-    ["Auto Active Race V4"] = true;
-    ["FPS Limit"] = 60;
-    ["Auto Load"] = true;
-    ["Boost FPS"] = true;
-    ["Hop Fruits"] = true; -- Bật để hop tìm trái 1M lên sea 3
-    ["Hop Near"] = {Enabled = false; Distance = 500;};-- Hop khi có người chơi khác ở gần i'm gay
-    ["Webhook"] = {
-        ["URL"] = ""; -- Discord webhook URL; để trống để tắt
-        ["Interval"] = 300; -- Gửi báo cáo mỗi 300 giây
-    };
-};
-loadstring(game:HttpGet("https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/kaitun.lua"))()
+repeat task.wait() until game:IsLoaded() and game.Players.LocalPlayer
+getgenv().KurinianKey = "Kurinian-Premium-2O0OEF0V"
+    getgenv().Config = {
+        Yama = true,
+        Tushita = true,
+        CursedKatana = true,
+        SkullGuitar = false,
+        PullLever = true,
+        MM = true, -- Obtain Mirror Fractal/Valkyrie Helm during PullLever.
+        IndraMode = "HopAPI", -- "HopAPI" or "Farm"
+        IndraAutoBuyAura = false, -- true: collect berries in Sea 1, buy recipes in Sea 3; craft at Barista
+        DoughKingMode = "HopAPI", -- "HopAPI" or "Farm"
+        FPS = 30,
+        Webhook = { Url = "https://discord.com/api/webhooks/..." }
+    }
+loadstring(game:HttpGet(
+    "https://bot.kurinian-hub.xyz/loader?script=SucVatFarm&v=" .. os.time()
+))()
