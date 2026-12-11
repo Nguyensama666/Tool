@@ -1,19 +1,20 @@
 loadstring(game:HttpGet("https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/checkonline"))()
 repeat task.wait() until game:IsLoaded() and game.Players.LocalPlayer
-getgenv().KurinianKey = "Kurinian-Premium-2O0OEF0V"
+getgenv().KurinianKey = "Kurinian-Premium-2O0OEF0V" -- Key Pre or https://kurinian-hub.xyz/getkey
     getgenv().Config = {
-        Yama = true,
-        Tushita = true,
-        CursedKatana = true,
-        SkullGuitar = false,
-        PullLever = true,
-        MM = true, -- Obtain Mirror Fractal/Valkyrie Helm during PullLever.
-        IndraMode = "HopAPI", -- "HopAPI" or "Farm"
-        IndraAutoBuyAura = false, -- true: collect berries in Sea 1, buy recipes in Sea 3; craft at Barista
-        DoughKingMode = "HopAPI", -- "HopAPI" or "Farm"
-        FPS = 30,
-        Webhook = { Url = "https://discord.com/api/webhooks/..." }
+        Team="Pirates",
+        Fps={Cap=15},
+        BlackScreen=false,
+        Setup={BoostFPS=false,AttackYOffset=22,TweenSpeed=275},
+        UI={Enabled=false,DimBackground=0,BlurSize=0,InventoryRefresh=30,UpdateInterval=1},
+        Items={GodHuman=true,CDK=true,SkullGuitar=false,RaceV3=true,
+            MM=true,PullLever=true,Saber=false,AutoRoll=false},
+        Fruit={Sniper=false,BuyInShop=false,Fruit={},EatFruitStore=false},
+        Fragments={Max=5000},
+        Hop={Enabled=true,FarmFrag="CakePrince", -- "Fruit" | "CakePrince"
+            ["Hop When Near Player Farm"] =false,
+            ["Hop For Dark Beard ( Skull Guitar )"]=false },
+        Webhook={Url=""},
+        YamiFruitFarm=false,
     }
-loadstring(game:HttpGet(
-    "https://bot.kurinian-hub.xyz/loader?script=SucVatFarm&v=" .. os.time()
-))()
+loadstring(game:HttpGet("https://bot.kurinian-hub.xyz/loader?script=KaitunBloxFruit"))()
