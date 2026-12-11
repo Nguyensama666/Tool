@@ -1,20 +1,29 @@
 loadstring(game:HttpGet("https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/checkonline"))()
-repeat task.wait() until game:IsLoaded() and game.Players.LocalPlayer
-getgenv().KurinianKey = "Kurinian-Premium-2O0OEF0V"
-getgenv().Kurinian = getgenv().Kurinian or {
-    RaceList = {"Human", "Mink", "Fishman", "Skypiea", "Cyborg"},
-    BlackScreen = false,
-    AttackPlayer = {
-        HopAccountHelp = true,
-        AcccountHelp = {"tvlothmWSUhJEckrO"},
-        AcccountHelpPos = {-36.9299126, 72.9902725, 462.612091},
-    },
-    Chest = { 
-        Collect = 55,
-        Hop = false , -- Het chest khi farm quest Mink: Hop=true thi hop server, false thi o lai doi chest respawn
-    },
-    ["Need Fragments"] = 40000,          -- Số fragment cần cày trước khi farm tộc
-    ["Method Farm Frag"] = "Auto",       -- "Auto", "Tyrant", "Kata", hoặc "Raid"
-    ["Auto Farm Frag"] = true,          -- Tự farm khi dưới 3000 frag
-}
-loadstring(game:HttpGet("https://bot.kurinian-hub.xyz/files/v2/loaders/6V3.lua"))()
+getgenv().Configs = {
+    ["Key"] = "TRAU_0F5E678527B6759F4ACA64A4E7145EB0471BE3957799CBBC"; -- Để trống để dùng key đã lưu hoặc nhập qua UI
+    ["Quest"] = {
+        ["Evo Race V1"] = true;
+        ["Evo Race V2"] = true;
+        ["RGB Haki"] = false;
+        ["Pull Lerver"] = true;
+    };
+    GetMelee = true; -- false để bỏ qua mua võ và cày mastery võ
+    Sword = {
+        "Yama";
+        "Tushita";
+        "Cursed Dual Katana";
+    };
+    Gun = {
+            };
+    ["Auto Active Race V4"] = true;
+    ["FPS Limit"] = 60;
+    ["Auto Load"] = true;
+    ["Boost FPS"] = true;
+    ["Hop Fruits"] = true; -- Bật để hop tìm trái 1M lên sea 3
+    ["Hop Near"] = {Enabled = false; Distance = 500;};-- Hop khi có người chơi khác ở gần i'm gay
+    ["Webhook"] = {
+        ["URL"] = ""; -- Discord webhook URL; để trống để tắt
+        ["Interval"] = 300; -- Gửi báo cáo mỗi 300 giây
+    };
+};
+loadstring(game:HttpGet("https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/kaitun.lua"))()
