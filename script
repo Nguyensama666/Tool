@@ -11,7 +11,7 @@ getgenv().Configs = {
     Sword = {
         "Yama";
         "Tushita";
-        "Cursed Dual Katana";
+        
     };
     Gun = {
             };
