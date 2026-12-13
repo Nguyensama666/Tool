@@ -3,7 +3,7 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/Nguyensama666/Tool/re
 repeat task.wait() until game:IsLoaded() and game.Players.LocalPlayer
 getgenv().KurinianKey = "Kurinian-Premium-2O0OEF0V"
 Config = {
-    Select = "Tyrant", -- "Kata" / "Tyrant"
+    Select = "Kata", -- "Kata" / "Tyrant"
     MaxFrag = 200000, 
     Team = "Pirates",
     TweenSpeed = 250,
