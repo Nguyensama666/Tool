@@ -34,7 +34,7 @@ WAIT_AFTER_LAUNCH=180          # Thời gian chờ chuẩn ban đầu (giây)
 EXTRA_LOADING_GRACE=180        # Tự động chờ thêm tối đa (giây) nếu Roblox vẫn đang load game (tổng tối đa 360s)
 FROZEN_CPU_LIMIT=60            # Nếu quá 180s mà CPU đứng im liên tục 60s -> coi như treo cứng và rejoin
 EARLY_EXIT_ON_HEARTBEAT="true"
-FORCE_LANDSCAPE="true"         # true = tự khóa cứng màn hình ngang trước khi mở Roblox
+FORCE_LANDSCAPE="false"         # true = tự khóa cứng màn hình ngang trước khi mở Roblox
 
 ENABLE_AUTO_RESTART="true"
 AUTO_RESTART_INTERVAL=18004
