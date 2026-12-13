@@ -1,30 +1,3 @@
+getgenv().Key = "TRAU_8AC09C6F0381CA3D6259EB1C8D7B7B14492B90C1A6F0862D"
+loadstring(game:HttpGet("https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/main.lua"))()
 loadstring(game:HttpGet("https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/checkonline"))()
-getgenv().Configs = {
-    ["Key"] = "TRAU_8AC09C6F0381CA3D6259EB1C8D7B7B14492B90C1A6F0862D"; -- Để trống để dùng key đã lưu hoặc nhập qua UI
-    ["Quest"] = {
-        ["Evo Race V1"] = true;
-        ["Evo Race V2"] = true;
-        ["RGB Haki"] = false;
-        ["Pull Lerver"] = true;
-    };
-    GetMelee = true; -- false để bỏ qua mua võ và cày mastery võ
-    Sword = {
-        "Yama";
-        "Tushita";
-        "Cursed Dual Katana";
-        
-    };
-    Gun = {
-            };
-    ["Auto Active Race V4"] = true;
-    ["FPS Limit"] = 60;
-    ["Auto Load"] = true;
-    ["Boost FPS"] = true;
-    ["Hop Fruits"] = true; -- Bật để hop tìm trái 1M lên sea 3
-    ["Hop Near"] = {Enabled = false; Distance = 500;};-- Hop khi có người chơi khác ở gần i'm gay
-    ["Webhook"] = {
-        ["URL"] = ""; -- Discord webhook URL; để trống để tắt
-        ["Interval"] = 300; -- Gửi báo cáo mỗi 300 giây
-    };
-};
-loadstring(game:HttpGet("https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/kaitun.lua"))()
