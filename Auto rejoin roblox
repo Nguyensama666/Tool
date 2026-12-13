@@ -19,7 +19,7 @@ PACKAGE="com.roblox.client"
 PLACE_ID="2753915549"
 
 # Dán link Discord Webhook của bạn vào đây
-WEBHOOK_URL="https://discord.com/api/webhooks/1529852143140339794/nR8HRF7GASiTclTcq1s_PU-LybE4VOvXEXMgt_hZSCx1i7pPFKjAlbMFkWcPkWdyhHXQ"
+WEBHOOK_URL="THAY_WEBHOOK_DISCORD_CUA_BAN_VAO_DAY"
 DEVICE_NAME="Device-$((RANDOM % 9000 + 1000))"
 
 WORKSPACE_DIR="/storage/emulated/0/Arceus X/workspace"
@@ -34,6 +34,7 @@ WAIT_AFTER_LAUNCH=180          # Thời gian chờ chuẩn ban đầu (giây)
 EXTRA_LOADING_GRACE=180        # Tự động chờ thêm tối đa (giây) nếu Roblox vẫn đang load game (tổng tối đa 360s)
 FROZEN_CPU_LIMIT=60            # Nếu quá 180s mà CPU đứng im liên tục 60s -> coi như treo cứng và rejoin
 EARLY_EXIT_ON_HEARTBEAT="true"
+FORCE_LANDSCAPE="true"         # true = tự khóa cứng màn hình ngang trước khi mở Roblox
 
 ENABLE_AUTO_RESTART="true"
 AUTO_RESTART_INTERVAL=18004
@@ -52,14 +53,14 @@ CAPTURE_PID=""
 CHECK_BELI="true"
 CHECK_LEVEL="true"
 CHECK_GODHUMAN="true"
-CHECK_CURSED_DUAL="true"
-CHECK_TUSHITA="true"
+CHECK_CURSED_DUAL="false"
+CHECK_TUSHITA="false"
 CHECK_YAMA="false"
-CHECK_VALKYRIE="true"
-CHECK_MIRROR_FRACTAL="true"
+CHECK_VALKYRIE="false"
+CHECK_MIRROR_FRACTAL="false"
 
-MIN_BELI=50000
-MIN_LEVEL=2805
+MIN_BELI=500000
+MIN_LEVEL=2801
 AUTO_CHANGE_WHEN_DONE="false"
 
 # Bảng màu Discord Embed (Decimal)
@@ -600,6 +601,10 @@ rejoin_game() {
     rm -f "$HEARTBEAT_FILE" 2>/dev/null
     local launch_ts
     launch_ts=$(date +%s)
+
+    if [ "$FORCE_LANDSCAPE" = "true" ]; then
+        run_su "settings put system accelerometer_rotation 0; settings put system user_rotation 1; wm user-rotation lock 1"
+    fi
 
     run_su "am start -a android.intent.action.VIEW -d 'roblox://placeId=$PLACE_ID' -f 0x10008000"
 
