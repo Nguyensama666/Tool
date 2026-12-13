@@ -2,7 +2,7 @@ getgenv().Key = "TRAU_8AC09C6F0381CA3D6259EB1C8D7B7B14492B90C1A6F0862D"
 repeat task.wait() until game:IsLoaded() and game.Players.LocalPlayer
 getgenv().KurinianKey = "Kurinian-Premium-2O0OEF0V"
 Config = {
-    Select = "Tyrant", -- "Kata" / "Tyrant"
+    Select = "Kata", -- "Kata" / "Tyrant"
     MaxFrag = 200000, 
     Team = "Pirates",
     TweenSpeed = 250,
