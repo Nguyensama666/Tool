@@ -1,7 +1,21 @@
 loadstring(game:HttpGet("https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/checkonline"))()
-loadstring(game:HttpGet("https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/checkonline"))()
 
-repeat wait() until game:IsLoaded() and game.Players.LocalPlayer 
-getgenv().Key = "8f8561aabaf1d632b3f8f1f6" 
-getgenv().__BANANA_SCRIPT_ROUTE = "mainbf"
-return loadstring(game:HttpGet("https://banana-hub.xyz/loader/banana.lua"))() 
+repeat task.wait() until game:IsLoaded() and game.Players.LocalPlayer
+getgenv().KurinianKey = "Kurinian-Premium-2O0OEF0V"
+getgenv().Kurinian = getgenv().Kurinian or {
+    RaceList = {"Human", "Mink", "Fishman", "Skypiea", "Ghoul", "Cyborg"},
+    BlackScreen = false,
+    AttackPlayer = {
+        HopAccountHelp = false,
+        AcccountHelp = {"TenAccHelp"},
+        AcccountHelpPos = {-36.9299126, 72.9902725, 462.612091},
+    },
+    Chest = { 
+        Collect = 55,
+        Hop = false , -- Het chest khi farm quest Mink: Hop=true thi hop server, false thi o lai doi chest respawn
+    },
+    ["Need Fragments"] = 3000,          -- Số fragment cần cày trước khi farm tộc
+    ["Method Farm Frag"] = "Raid",       -- "Auto", "Tyrant", "Kata", hoặc "Raid"
+    ["Auto Farm Frag"] = true,          -- Tự farm khi dưới 3000 frag
+}
+loadstring(game:HttpGet("https://bot.kurinian-hub.xyz/files/v2/loaders/6V3.lua?v=" .. os.time()))()
