@@ -1,6 +1,6 @@
 repeat task.wait() until game:IsLoaded() and game.Players.LocalPlayer
 repeat task.wait() until game:IsLoaded() and game.Players.LocalPlayer
-getgenv().KurinianKey = ""
+getgenv().KurinianKey = "Kurinian-Premium-2O0OEF0V"
 getgenv().UserConfig = {
     ChangeRaceUp    = { -- if race done tier change , must have race v3
         Enable = true,
