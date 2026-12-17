@@ -1,5 +1,6 @@
 -- ============================================================
 -- SCRIPT LUAU HEARTBEAT + GHI TÊN NHÂN VẬT (CÓ _bf) + BÁO HOP SERVER
+-- (FIXED: KHÔNG BỊ DỪNG VĨNH VIỄN KHI LAG / KHÔNG KẸT CỜ HOPPING)
 -- ============================================================
 
 local Players = game:GetService("Players")
@@ -13,63 +14,98 @@ while not LocalPlayer do
 end
 
 local isHopping = false
+local hopStartedAt = 0
+local HOP_MAX_STICKY_SEC = 45 -- Nếu hop bị kẹt quá 45s mà game vẫn đang chạy -> tự reset cờ hop
+
+local function clearHoppingFile()
+    pcall(function()
+        if isfile and isfile("hopping.txt") then
+            if delfile then
+                delfile("hopping.txt")
+            else
+                writefile("hopping.txt", "0")
+            end
+        end
+    end)
+end
 
 -- Bắt sự kiện bắt đầu Hop Server / Teleport để báo cho Tool Rejoin đợi thêm
 LocalPlayer.OnTeleport:Connect(function(state)
     if state == Enum.TeleportState.Started or state == Enum.TeleportState.InProgress then
         isHopping = true
+        hopStartedAt = os.time()
         pcall(function()
             writefile("hopping.txt", tostring(os.time()))
         end)
     elseif state == Enum.TeleportState.Failed then
         isHopping = false
-        pcall(function()
-            if isfile and isfile("hopping.txt") and delfile then
-                delfile("hopping.txt")
-            else
-                writefile("hopping.txt", "0")
-            end
-        end)
+        hopStartedAt = 0
+        clearHoppingFile()
     end
 end)
 
--- Hàm kiểm tra game có đang active không (giữ nguyên logic cũ)
+-- Kiểm tra game có đang active thật sự không (chỉ báo lỗi khi ErrorPrompt thực sự hiển thị!)
 local function isGameActive()
-    if not NetworkClient or #NetworkClient:GetChildren() == 0 then
+    if not NetworkClient then
+        return false
+    end
+    local okNet, children = pcall(function()
+        return NetworkClient:GetChildren()
+    end)
+    if not okNet or not children or #children == 0 then
         return false
     end
 
-    if not LocalPlayer or not LocalPlayer:IsDescendantOf(Players) then
+    local okPlr, inPlayers = pcall(function()
+        return LocalPlayer and LocalPlayer:IsDescendantOf(Players)
+    end)
+    if not okPlr or not inPlayers then
         return false
     end
 
-    local robloxPromptGui = CoreGui:FindFirstChild("RobloxPromptGui")
-    if robloxPromptGui then
-        local overlay = robloxPromptGui:FindFirstChild("promptOverlay")
-        if overlay and overlay:FindFirstChild("ErrorPrompt") then
+    local okGui, hasErrorPrompt = pcall(function()
+        local robloxPromptGui = CoreGui:FindFirstChild("RobloxPromptGui")
+        if not robloxPromptGui or robloxPromptGui.Enabled == false then
             return false
         end
+        local overlay = robloxPromptGui:FindFirstChild("promptOverlay")
+        if not overlay then
+            return false
+        end
+        local errPrompt = overlay:FindFirstChild("ErrorPrompt")
+        if not errPrompt then
+            return false
+        end
+        -- Chỉ coi là bị kick/disconnect khi hộp thoại lỗi thực sự Visible và có chữ
+        if errPrompt:IsA("GuiObject") and not errPrompt.Visible then
+            return false
+        end
+        return true
+    end)
+    if okGui and hasErrorPrompt then
+        return false
     end
 
     return true
 end
 
--- Hàm ghi tên nhân vật (có _bf)
 local function writeCharacterName()
     if not LocalPlayer then return end
     local characterName = LocalPlayer.Name
-    pcall(function()
-        writefile("character_name.txt", characterName .. "_bf")
-    end)
+    if characterName and characterName ~= "" then
+        pcall(function()
+            writefile("character_name.txt", characterName .. "_bf")
+        end)
+    end
 end
 
--- Hàm cập nhật Heartbeat + xóa cờ hopping khi đã vào server ổn định
 local function updateHeartbeat()
+    local nowStr = tostring(os.time())
     pcall(function()
-        writefile("heartbeat.txt", tostring(os.time()))
+        writefile("heartbeat.txt", nowStr)
         writeCharacterName()
-        if not isHopping and isfile and isfile("hopping.txt") and delfile then
-            delfile("hopping.txt")
+        if not isHopping then
+            clearHoppingFile()
         end
     end)
 end
@@ -80,17 +116,34 @@ if isGameActive() then
 end
 
 task.spawn(function()
+    local inactiveStreak = 0
     while task.wait(5) do
+        local now = os.time()
+
+        -- Chống kẹt cờ isHopping vĩnh viễn nếu Roblox hủy teleport ngầm (ví dụ server đầy)
+        if isHopping and hopStartedAt > 0 and (now - hopStartedAt) >= HOP_MAX_STICKY_SEC then
+            if isGameActive() then
+                isHopping = false
+                hopStartedAt = 0
+                clearHoppingFile()
+            end
+        end
+
         if isHopping then
-            -- Đang chuyển server: tiếp tục cập nhật cờ hopping.txt để Bash đợi thêm
             pcall(function()
-                writefile("hopping.txt", tostring(os.time()))
+                writefile("hopping.txt", tostring(now))
             end)
+            inactiveStreak = 0
         elseif isGameActive() then
+            inactiveStreak = 0
             updateHeartbeat()
         else
-            warn("[HEARTBEAT] Phát hiện bị Kick/Disconnect! Ngừng cập nhật Heartbeat.")
-            break
+            -- KHÔNG dùng `break` chết vĩnh viễn! Chỉ tạm ngừng ghi sau 2 nhịp lỗi liên tiếp;
+            -- nếu lag qua đi và game sống lại thì tự ghi tiếp bình thường.
+            inactiveStreak += 1
+            if inactiveStreak == 2 then
+                warn("[HEARTBEAT] Phát hiện bị Kick/Disconnect! Tạm ngừng cập nhật Heartbeat.")
+            end
         end
     end
 end)
