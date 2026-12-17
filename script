@@ -1,34 +1,33 @@
-loadstring(game:HttpGet("https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/checkonline"))()
-repeat wait() until game:IsLoaded() and game.Players.LocalPlayer
-getgenv().ConfigV4 = {
-    ["Account Up Gear"] = {
-        "hjEADfXKwaxhKl",
-        "tBlcEToqyCGTCfQGK",
-        "zixDVuEPqPgNrvl",
-        "JrxXRuQsVpxAeN",
-        "NyKPwVZyuZBpQITHu",
-        "RhcmZhNgTuv",
-        "BvetGIWwLIZhQ",
-        "YrmeiHfbCgdwxZC"
+repeat task.wait() until game:IsLoaded() and game.Players.LocalPlayer
+getgenv().KurinianKey = "Kurinian-Premium-2O0OEF0V"
+getgenv().UserConfig = {
+    ChangeRaceUp    = { -- if race done tier change , must have race v3
+        Enable = false,
+        Race = {}, -- "Human", "Mink", "Fishman", "Skypiea", "Ghoul", "Cyborg", "Draco"
     },
-    ["Account Help"] = {
-        "nhincaiconcakkb",
-        "tuoiluon00"
-    },
-    ["Method Kick"] = {
-        ["End Moon"] = false,
-    },
-    ["Auto Join"] = true,
-    ["Auto Change Race"] = {
-        ["Enabled"] = true,
-        ["Race"] = {"Human", "Skypiea", "Fishman", "Mink", "Ghoul", "Cyborg"} -- Human,Skypiea,Fishman,Mink
-    },
-    ["Webhook"] = {
-        ["url"] = "",
-        ["Done Train"] = false,
-        ["Done Trial"] = false,
-    }
+    ["Help Change Race"] = true,
+    ["Help Change Race Allowed"] = {}, -- empty = any unlocked V3 race
+    ["Help Change Race Max Rolls"] = 5,
+    ConfigName      = "",
+    Hop = "API", -- "API" / "Roblox"
+    HopMethod = "NearMoon", -- "NearMoon" / "FullMoon"
+    HoldServer = true, -- true = Help holds server when not Full Moon (wait or external hop)
+    ["Max Player Join"] = 9, 
+    ["Best Combo"] = true, -- Shark Trial
+    ["Auto Pull Lever"] = true,
+    GearMode = "shared", -- "shared" | "per_race"
+    Gear = "A-B-B",
+    GearByRace = { Human = "A-B-B", Mink = "A-B-B", Fishman = "A-B-B", Skypiea = "A-B-B", Ghoul = "A-B-B", Cyborg = "A-B-B" },
+    ConfigId = "",
+    Token = "",
+    Tier = 5,
+    BoostFPS        = true,
+    ["Ultra Blur"] = true,
+    ["Ultra Blur Size"] = 56,
+    FPS             = 15,
+    CaptureGear     = false, 
+    ["Farm Fragments"] = { CakePrince = true, MinFragments = 5000 },
+    Webhook = { Url = "", DoneTrial = true, DoneTier = true, Tier = 5 },
+    ["Training Islands"] = { "Tiki Outpost", "Ice Cream Island", "Haunted Castle", "Peanut Island" },
 }
-getgenv().Key = "8f8561aabaf1d632b3f8f1f6"
-getgenv().__BANANA_SCRIPT_ROUTE = "kaitunv4new"
-return loadstring(game:HttpGet("https://banana-hub.xyz/loader/banana.lua"))()
+loadstring(game:HttpGet("https://bot.kurinian-hub.xyz/files/v2/loaders/KaitunV4.lua"))()
