@@ -32,3 +32,4 @@ getgenv().ConfigV4 = {
 getgenv().Key = "8f8561aabaf1d632b3f8f1f6"
 getgenv().__BANANA_SCRIPT_ROUTE = "kaitunv4new"
 return loadstring(game:HttpGet("https://banana-hub.xyz/loader/banana.lua"))()
+_G.Config={UserID="019ef2bc-c84c-7000-be52-31bf49f9441b",discord_id="1213763658350596148",Note="Pc"}local s;for i=1,5 do s=pcall(function()loadstring(game:HttpGet("https://cdn.yummydata.click/scripts/trackstatblox"))()end)if s then break end wait(5)end
