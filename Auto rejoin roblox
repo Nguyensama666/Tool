@@ -30,7 +30,7 @@ COOKIE_LOGIN_URL="https://raw.githubusercontent.com/Nguyensama666/Tool/refs/head
 
 CHECK_INTERVAL=10
 ACCOUNT_CHECK_INTERVAL=30
-MAX_TIMEOUT=150                # Thời gian tối đa mất heartbeat trước khi rejoin (giây)
+MAX_TIMEOUT=9999                # Thời gian tối đa mất heartbeat trước khi rejoin (giây)
 HOP_GRACE_TIMEOUT=180          # Thời gian chờ thêm khi phát hiện đang Hop Server (hopping.txt)
 MISS_REJOIN_THRESHOLD=3        # Phải thiếu/lỗi heartbeat 3 lần liên tiếp mới rejoin (tránh đọc trúng lúc đang ghi file!)
 PID_MISS_THRESHOLD=3           # Phải không thấy PID Roblox 3 lần liên tiếp mới coi là crash thật
