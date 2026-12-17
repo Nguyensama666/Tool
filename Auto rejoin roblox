@@ -1,7 +1,7 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # ============================================================
-#   🚀 AUTO REJOIN + CHECK & CHANGE ACCOUNT (PRO UI)
-#   Hỗ trợ file JSON có _bf trong tên
+#   🚀 AUTO REJOIN + CHECK & CHANGE ACCOUNT (PRO UI - FIXED)
+#   Hỗ trợ file JSON có _bf + chống kick nhầm khi đang online/hop
 # ============================================================
 
 GREEN='\033[0;32m'
@@ -24,17 +24,21 @@ DEVICE_NAME="Device-$((RANDOM % 9000 + 1000))"
 
 WORKSPACE_DIR="/storage/emulated/0/Arceus X/workspace"
 HEARTBEAT_FILE="$WORKSPACE_DIR/heartbeat.txt"
+HOPPING_FILE="$WORKSPACE_DIR/hopping.txt"
 CHARACTER_FILE="$WORKSPACE_DIR/character_name.txt"
 COOKIE_LOGIN_URL="https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/Cookie%20login"
 
 CHECK_INTERVAL=10
 ACCOUNT_CHECK_INTERVAL=30
-MAX_TIMEOUT=120
+MAX_TIMEOUT=150                # Thời gian tối đa mất heartbeat trước khi rejoin (giây)
+HOP_GRACE_TIMEOUT=180          # Thời gian chờ thêm khi phát hiện đang Hop Server (hopping.txt)
+MISS_REJOIN_THRESHOLD=3        # Phải thiếu/lỗi heartbeat 3 lần liên tiếp mới rejoin (tránh đọc trúng lúc đang ghi file!)
+PID_MISS_THRESHOLD=3           # Phải không thấy PID Roblox 3 lần liên tiếp mới coi là crash thật
 WAIT_AFTER_LAUNCH=180          # Thời gian chờ chuẩn ban đầu (giây)
 EXTRA_LOADING_GRACE=180        # Tự động chờ thêm tối đa (giây) nếu Roblox vẫn đang load game (tổng tối đa 360s)
 FROZEN_CPU_LIMIT=60            # Nếu quá 180s mà CPU đứng im liên tục 60s -> coi như treo cứng và rejoin
 EARLY_EXIT_ON_HEARTBEAT="true"
-FORCE_LANDSCAPE="false"         # true = tự khóa cứng màn hình ngang trước khi mở Roblox
+FORCE_LANDSCAPE="false"        # true = tự khóa cứng màn hình ngang trước khi mở Roblox
 
 ENABLE_AUTO_RESTART="true"
 AUTO_RESTART_INTERVAL=18004
@@ -91,6 +95,53 @@ run_su_out() {
 }
 
 stty sane echo icanon icrnl onlcr opost </dev/tty 2>/dev/null
+
+# ============================================================
+#   ĐỌC TIMESTAMP AN TOÀN (CHỐNG RACE CONDITION KHI WRITEFILE)
+# ============================================================
+
+# Đọc timestamp số nguyên từ file (thử lại 3 lần cách 0.25s + fallback root + fallback mtime file)
+read_timestamp_safe() {
+    local file="$1"
+    local val="" i mtime
+
+    for i in 1 2 3; do
+        if [ -f "$file" ]; then
+            val=$(tr -cd '0-9' < "$file" 2>/dev/null)
+            if [[ "$val" =~ ^[0-9]{9,}$ ]]; then
+                echo "$val"
+                return 0
+            fi
+        else
+            # Fallback đọc bằng root phòng trường hợp FUSE /storage/emulated/0 lag cache
+            val=$(run_su_out "[ -f '$file' ] && cat '$file'" | tr -cd '0-9')
+            if [[ "$val" =~ ^[0-9]{9,}$ ]]; then
+                echo "$val"
+                return 0
+            fi
+        fi
+        sleep 0.25
+    done
+
+    # Fallback cuối: nếu file tồn tại nhưng vừa bị truncate đúng lúc đọc, lấy mtime của chính file đó
+    if [ -f "$file" ]; then
+        mtime=$(stat -c %Y "$file" 2>/dev/null)
+        if [[ "$mtime" =~ ^[0-9]{9,}$ ]]; then
+            echo "$mtime"
+            return 0
+        fi
+    fi
+
+    return 1
+}
+
+is_hopping_now() {
+    local now hop_ts diff
+    now=$(date +%s)
+    hop_ts=$(read_timestamp_safe "$HOPPING_FILE" 2>/dev/null) || return 1
+    diff=$((now - hop_ts))
+    [ "$diff" -ge -15 ] && [ "$diff" -le "$HOP_GRACE_TIMEOUT" ]
+}
 
 # ============================================================
 #   KIỂM TRA TRẠNG THÁI TIẾN TRÌNH ROBLOX (ĐANG LOAD / CRASH / TREO)
@@ -207,18 +258,30 @@ item_icon() {
 }
 
 # ============================================================
-#   KIỂM TRA MÔI TRƯỜNG TỰ ĐỘNG
+#   KIỂM TRA MÔI TRƯỜNG TỰ ĐỘNG (CHỐNG LỖI MIRROR SYNC)
 # ============================================================
 
 ensure_deps() {
-    if ! command -v jq &>/dev/null; then
-        echo "🔧 Đang cài jq..."
-        pkg install -y jq >/dev/null 2>&1
+    local missing=()
+    command -v jq   &>/dev/null || missing+=(jq)
+    command -v curl &>/dev/null || missing+=(curl)
+
+    if [ ${#missing[@]} -gt 0 ]; then
+        echo "🔧 Đang cài: ${missing[*]}..."
+        for mirror in \
+            "https://packages-cf.termux.dev/apt/termux-main" \
+            "https://packages.termux.dev/apt/termux-main" \
+            "https://mirror.albony.in/termux/termux-main" \
+            "https://grimler.se/termux/termux-main"; do
+            echo "deb $mirror stable main" > "$PREFIX/etc/apt/sources.list"
+            rm -rf "$PREFIX/var/lib/apt/lists/"* "$PREFIX/etc/apt/sources.list.d/"*.list 2>/dev/null
+            if apt-get update -y -o Acquire::Retries=2 -o Acquire::https::Timeout=15 >/dev/null 2>&1 \
+               && apt-get install -y -o Dpkg::Options::="--force-confold" "${missing[@]}" >/dev/null 2>&1; then
+                break
+            fi
+        done
     fi
-    if ! command -v curl &>/dev/null; then
-        echo "🔧 Đang cài curl..."
-        pkg install -y curl >/dev/null 2>&1
-    fi
+
     if ! run_su "id"; then
         echo -e "${RED}❌ Không có quyền Root (su)! Hãy bật Root trước khi chạy.${NC}"
         exit 1
@@ -422,7 +485,7 @@ get_current_character() {
 
     current_time=$(date +%s)
     time_diff=$((current_time - file_time))
-    [ "$time_diff" -gt 120 ] && return 1
+    [ "$time_diff" -gt 180 ] && return 1
 
     local name
     name=$(tr -d '\n\r' < "$CHARACTER_FILE" 2>/dev/null)
@@ -580,7 +643,7 @@ change_account() {
         log "❌ Không tải được script Cookie login!"
     fi
 
-    rm -f "$CHARACTER_FILE" "$HEARTBEAT_FILE" 2>/dev/null
+    rm -f "$CHARACTER_FILE" "$HEARTBEAT_FILE" "$HOPPING_FILE" 2>/dev/null
     log "⏳ Chờ 5 giây sau khi đổi account..."
     sleep 5
 }
@@ -598,7 +661,7 @@ rejoin_game() {
     run_su "am force-stop $PACKAGE"
     sleep 3
 
-    rm -f "$HEARTBEAT_FILE" 2>/dev/null
+    rm -f "$HEARTBEAT_FILE" "$HOPPING_FILE" 2>/dev/null
     local launch_ts
     launch_ts=$(date +%s)
 
@@ -627,22 +690,22 @@ rejoin_game() {
         waited=$((waited + step))
 
         # 1. Nếu đã có heartbeat mới -> vào game thành công, thoát chờ ngay!
-        if [ "$EARLY_EXIT_ON_HEARTBEAT" = "true" ] && [ -f "$HEARTBEAT_FILE" ]; then
+        if [ "$EARLY_EXIT_ON_HEARTBEAT" = "true" ]; then
             local hb
-            hb=$(tr -d '\r\n' < "$HEARTBEAT_FILE" 2>/dev/null)
-            if [[ "$hb" =~ ^[0-9]+$ ]] && [ "$hb" -ge "$launch_ts" ]; then
+            hb=$(read_timestamp_safe "$HEARTBEAT_FILE" 2>/dev/null)
+            if [[ "$hb" =~ ^[0-9]+$ ]] && [ "$hb" -ge "$((launch_ts - 5))" ]; then
                 log "✅ Đã vào game (nhận heartbeat mới sau ${waited}s)! Bắt đầu giám sát ngay."
                 return 0
             fi
         fi
 
-        # 2. Sau 20s đầu, kiểm tra Roblox còn sống không (nếu crash sớm thì thoát để rejoin ngay, khỏi đợi!)
+        # 2. Sau 20s đầu, kiểm tra Roblox còn sống không (3 nhịp liên tiếp mới tính crash!)
         local pid=""
         if [ "$waited" -ge 20 ]; then
             pid=$(get_roblox_pid)
             if [ -z "$pid" ]; then
                 dead_streak=$((dead_streak + 1))
-                if [ "$dead_streak" -ge 2 ]; then
+                if [ "$dead_streak" -ge "$PID_MISS_THRESHOLD" ]; then
                     log "💥 Phát hiện Roblox tự thoát/crash khi đang load (${waited}s)! Dừng chờ để rejoin ngay."
                     return 1
                 fi
@@ -659,10 +722,15 @@ rejoin_game() {
                 [ -z "$pid" ] && log "💥 Roblox không còn chạy sau ${waited}s!" && return 1
             fi
 
-            # Kiểm tra Roblox có còn nằm trên màn hình chính không
+            if is_hopping_now; then
+                frozen_secs=0
+                log "🌐 Phát hiện đang hop/chuyển Sea (${waited}s) → tiếp tục chờ..."
+                continue
+            fi
+
             if ! is_roblox_foreground; then
                 bg_streak=$((bg_streak + 1))
-                if [ "$bg_streak" -ge 2 ]; then
+                if [ "$bg_streak" -ge 3 ]; then
                     log "⚠️ Roblox đã bị văng xuống nền (${waited}s) -> dừng gia hạn để rejoin."
                     return 1
                 fi
@@ -670,7 +738,6 @@ rejoin_game() {
                 bg_streak=0
             fi
 
-            # Kiểm tra CPU ticks & RAM xem game có đang thật sự load tài nguyên không
             local cur_ticks ram_mb delta
             cur_ticks=$(get_roblox_cpu_ticks "$pid")
             ram_mb=$(get_roblox_ram_mb "$pid")
@@ -758,54 +825,85 @@ send_simple_webhook "🚀 Khởi động Giám sát" "Mục tiêu: **Level ≥ $
 rejoin_game "Khởi động ban đầu"
 
 FAIL_COUNT=0
+HB_MISS_COUNT=0
+PID_MISS_COUNT=0
 
 while true; do
     CURRENT_TIME=$(date +%s)
     ELAPSED_TIME=$((CURRENT_TIME - LAST_RESTART_TIME))
 
-    # 0. Kiểm tra nhanh tiến trình Roblox: nếu bị văng/crash hẳn thì rejoin ngay (khỏi đợi hết 120s!)
+    # 0. Kiểm tra tiến trình Roblox (phải vắng 3 nhịp liên tiếp mới tính crash, tránh su lỗi tạm!)
     if ! get_roblox_pid >/dev/null; then
-        log "💥 Roblox đã bị đóng/crash! Rejoin ngay lập tức..."
-        rejoin_game "Roblox bị crash / văng game"
-        FAIL_COUNT=0
-        continue
-    fi
-
-    # 1. Kiểm tra heartbeat
-    if [ ! -f "$HEARTBEAT_FILE" ]; then
-        log "⚠️ KHÔNG TÌM THẤY HEARTBEAT!"
-        rejoin_game "Không tìm thấy heartbeat.txt"
-        FAIL_COUNT=0
-        continue
-    fi
-
-    LAST_HEARTBEAT=$(tr -d '\r\n' < "$HEARTBEAT_FILE" 2>/dev/null)
-    if [[ "$LAST_HEARTBEAT" =~ ^[0-9]+$ ]]; then
-        TIME_DIFF=$((CURRENT_TIME - LAST_HEARTBEAT))
-        if [ "$TIME_DIFF" -gt "$MAX_TIMEOUT" ]; then
-            log "⚠️ MẤT KẾT NỐI (${TIME_DIFF}s > ${MAX_TIMEOUT}s)!"
-            rejoin_game "Mất kết nối Heartbeat (${TIME_DIFF}s)"
+        PID_MISS_COUNT=$((PID_MISS_COUNT + 1))
+        log "⚠️ Không thấy PID Roblox (${PID_MISS_COUNT}/${PID_MISS_THRESHOLD})..."
+        if [ "$PID_MISS_COUNT" -ge "$PID_MISS_THRESHOLD" ]; then
+            log "💥 Roblox đã bị đóng/crash! Rejoin ngay lập tức..."
+            rejoin_game "Roblox bị crash / văng game"
             FAIL_COUNT=0
+            HB_MISS_COUNT=0
+            PID_MISS_COUNT=0
             continue
+        fi
+        sleep "$CHECK_INTERVAL"
+        continue
+    else
+        PID_MISS_COUNT=0
+    fi
+
+    # 1. Nếu script Luau đang báo Hop Server / chuyển Sea -> giữ nguyên, KHÔNG rejoin!
+    if is_hopping_now; then
+        HB_MISS_COUNT=0
+        log "🌐 Đang Hop Server / chuyển Sea (hopping.txt active) → bỏ qua check heartbeat..."
+        sleep "$CHECK_INTERVAL"
+        continue
+    fi
+
+    # 2. Kiểm tra heartbeat an toàn (chống đọc trúng lúc writefile đang truncate + cần 3 nhịp lỗi liên tiếp!)
+    LAST_HEARTBEAT=$(read_timestamp_safe "$HEARTBEAT_FILE" 2>/dev/null)
+    if [[ "$LAST_HEARTBEAT" =~ ^[0-9]+$ ]]; then
+        HB_MISS_COUNT=0
+        TIME_DIFF=$((CURRENT_TIME - LAST_HEARTBEAT))
+        [ "$TIME_DIFF" -lt 0 ] && TIME_DIFF=0
+
+        if [ "$TIME_DIFF" -gt "$MAX_TIMEOUT" ]; then
+            # Kiểm tra thêm xem có vừa bắt đầu hop ngay trước khi vượt ngưỡng không
+            if is_hopping_now; then
+                log "🌐 Đang Hop Server → tạm hoãn rejoin!"
+            else
+                log "⚠️ MẤT KẾT NỐI (${TIME_DIFF}s > ${MAX_TIMEOUT}s)!"
+                rejoin_game "Mất kết nối Heartbeat (${TIME_DIFF}s)"
+                FAIL_COUNT=0
+                HB_MISS_COUNT=0
+                PID_MISS_COUNT=0
+                continue
+            fi
         else
             log "✅ Heartbeat OK (${TIME_DIFF}s)"
         fi
     else
-        log "⚠️ Heartbeat invalid!"
-        rejoin_game "Heartbeat invalid"
-        FAIL_COUNT=0
-        continue
+        HB_MISS_COUNT=$((HB_MISS_COUNT + 1))
+        log "⚠️ Chưa đọc được heartbeat.txt (${HB_MISS_COUNT}/${MISS_REJOIN_THRESHOLD}) — đang thử lại, chưa tắt game..."
+        if [ "$HB_MISS_COUNT" -ge "$MISS_REJOIN_THRESHOLD" ]; then
+            log "❌ Mất heartbeat.txt ${MISS_REJOIN_THRESHOLD} lần liên tiếp! Rejoin..."
+            rejoin_game "Không tìm thấy / lỗi heartbeat.txt (${MISS_REJOIN_THRESHOLD} lần)"
+            FAIL_COUNT=0
+            HB_MISS_COUNT=0
+            PID_MISS_COUNT=0
+            continue
+        fi
     fi
 
-    # 2. Restart định kỳ
+    # 3. Restart định kỳ
     if [ "$ENABLE_AUTO_RESTART" = "true" ] && [ "$ELAPSED_TIME" -ge "$AUTO_RESTART_INTERVAL" ]; then
         log "⏰ Restart định kỳ!"
         rejoin_game "Restart định kỳ ($AUTO_RESTART_INTERVAL giây)"
         FAIL_COUNT=0
+        HB_MISS_COUNT=0
+        PID_MISS_COUNT=0
         continue
     fi
 
-    # 3. Check account mỗi 30 giây
+    # 4. Check account mỗi 30 giây
     if [ $((CURRENT_TIME - LAST_CHECK_TIME)) -ge "$ACCOUNT_CHECK_INTERVAL" ]; then
         LAST_CHECK_TIME=$CURRENT_TIME
         check_account
@@ -817,6 +915,8 @@ while true; do
                 change_account
                 rejoin_game "Sau change account"
                 FAIL_COUNT=0
+                HB_MISS_COUNT=0
+                PID_MISS_COUNT=0
             fi
         elif [ "$RESULT" -eq 2 ]; then
             FAIL_COUNT=$((FAIL_COUNT + 1))
@@ -824,6 +924,8 @@ while true; do
                 log "⚠️ Không có tên nhân vật sau 5 phút! Rejoin..."
                 rejoin_game "Không có tên nhân vật"
                 FAIL_COUNT=0
+                HB_MISS_COUNT=0
+                PID_MISS_COUNT=0
             fi
         else
             FAIL_COUNT=0
