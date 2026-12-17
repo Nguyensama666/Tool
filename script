@@ -59,7 +59,7 @@ getgenv().UserConfig = {
     BoostFPS        = true,
     ["Ultra Blur"] = true,
     ["Ultra Blur Size"] = 56,
-    FPS             = 15,
+    FPS             = 60,
     CaptureGear     = false, 
     ["Farm Fragments"] = { CakePrince = true, MinFragments = 5000 },
     Webhook = { Url = "", DoneTrial = true, DoneTier = true, Tier = 5 },
