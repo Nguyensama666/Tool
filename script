@@ -4,7 +4,7 @@ getgenv().KurinianKey = "Kurinian-Premium-2O0OEF0V"
 getgenv().UserConfig = {
     ChangeRaceUp    = { -- if race done tier change , must have race v3
         Enable = true,
-        Race = {}, -- "Human", "Mink", "Fishman", "Skypiea", "Ghoul", "Cyborg", "Draco"
+        Race = {"Human", "Mink", "Fishman", "Skypiea", "Ghoul", "Cyborg"}, -- "Human", "Mink", "Fishman", "Skypiea", "Ghoul", "Cyborg", "Draco"
     },
     ["Help Change Race"] = true,
     ["Help Change Race Allowed"] = {}, -- empty = any unlocked V3 race
