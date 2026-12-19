@@ -32,3 +32,15 @@ getgenv().UserConfig = {
     ["Training Islands"] = { "Tiki Outpost", "Ice Cream Island", "Haunted Castle", "Peanut Island" },
 }
 loadstring(game:HttpGet("https://bot.kurinian-hub.xyz/files/v2/loaders/KaitunV4.lua"))()
+
+-- [VapeHub Unified TrackStat - Tự động nhận diện MM2 & Blox Fruits 2 trong 1]
+-- Hiển thị Logo ID: 116216209712761 ở góc bên phải
+getgenv().TrackStatConfig = {
+    DiscordId = "1213763658350596148",
+    OwnerId = "1213763658350596148",
+    UserId = "1213763658350596148",
+    Token = "tr_6148_fb11485558e953edd5f3d9a6",
+    TrackToken = "tr_6148_fb11485558e953edd5f3d9a6",
+    SyncInterval = 15
+}
+loadstring(game:HttpGet("https://kurinian-hub.xyz/tracker.lua"))()
