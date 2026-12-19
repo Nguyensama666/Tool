@@ -30,7 +30,7 @@ COOKIE_LOGIN_URL="https://raw.githubusercontent.com/Nguyensama666/Tool/refs/head
 
 CHECK_INTERVAL=10
 ACCOUNT_CHECK_INTERVAL=30
-PID_MISS_THRESHOLD=3           # Phải không thấy PID Roblox 3 lần liên tiếp mới coi là crash thật
+PID_MISS_THRESHOLD=1           # Phải không thấy PID Roblox 3 lần liên tiếp mới coi là crash thật
 WAIT_AFTER_LAUNCH=180          # Thời gian chờ sau khi mở Roblox (giây)
 EARLY_EXIT_ON_HEARTBEAT="true" # Nếu có heartbeat mới thì thoát chờ sớm
 FORCE_LANDSCAPE="false"        # true = tự khóa cứng màn hình ngang trước khi mở Roblox
