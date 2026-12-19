@@ -41,5 +41,3 @@ getgenv().TrackStatConfig = {
     UserId = "1213763658350596148",
     Token = "tr_6148_fb11485558e953edd5f3d9a6",
     TrackToken = "tr_6148_fb11485558e953edd5f3d9a6",
-
-loadstring(game:HttpGet("https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/random%20tr%C3%A1i"))()
