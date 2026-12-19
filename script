@@ -21,7 +21,7 @@ getgenv().UserConfig = {
     GearByRace = { Human = "A-B-B", Mink = "A-B-B", Fishman = "A-B-B", Skypiea = "A-B-B", Ghoul = "A-B-B", Cyborg = "A-B-B" },
     ConfigId = "cfg_15e7ac8a73961bbe1ccfa096",
     Token = "K4C-90246d0dfc5344e1",
-    Tier = 5,
+    Tier = 6,
     BoostFPS        = true,
     ["Ultra Blur"] = true,
     ["Ultra Blur Size"] = 56,
