@@ -1,31 +1,28 @@
-getgenv().config = {
-    Key = "TRAU_PREMIUM_B845DE74DD49D38AA849E86743633D2476DF0B2668F81C49", -- Paste your key here
-    Language = "vi", -- "vi" / "en"
-    Enabled = true,
-    ["Auto Load"] = true, -- Reload script and restore this config after teleport.
-    FPS = 60,
-    TweenSpeed = 200, -- Maximum 200
-    Team = "Marines",
-    AutoTrial = true,
-    AutoUpgradeRace = true,
-    HelpGhoulV3 = false, -- Use the first two Help.Account usernames for Main's Ghoul V3 quest.
-    Main = {
-        Account = {
-            "JrxXRuQsVpxAeN",
-            "NyKPwVZyuZBpQlThU",
-            "zixDVuEPqPgNrvl",
-            "RhcmZhNgTuv",
-            "YrmeiHfbCgdwxZC",
-            "hjEADfXKwaxhKI"
-        }, --Usernames/tài khoản ex/ví dụ: {"ccc","lol"}
-        Tier = 6,
-        Gear = "B-A-B", -- A = Red, B = Blue
-    },
-    Help = { Account = {"tuoiluon00", "nhincaiconcakkb"}, Reset = true},--Usernames/tài khoản ex/ví dụ: {"ccc","lol"}
-    Fruit = { Random = true, Store = true },
-    Webhook = { Enabled = false, Url = "", PingMode = "Không ping", UserId = "" },
-    trainingAreas = "Cake", -- "Bone" or "Cake"
-    HopNear = true, -- Hop when another player is within 500 studs during training
-    HopFullMoon = true, -- Hop to a Full Moon server when ready for Trial
-}
-loadstring(game:HttpGet("https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/RealKidKaiTunV4.lua"))()
+getgenv().Configs = {
+    ["Key"] = "TRAU_PREMIUM_B845DE74DD49D38AA849E86743633D2476DF0B2668F81C49"; -- Để trống để dùng key đã lưu hoặc nhập qua UI
+    ["Quest"] = {
+        ["Evo Race V1"] = true;
+        ["Evo Race V2"] = true;
+        ["RGB Haki"] = false;
+        ["Pull Lerver"] = true;
+    };
+    GetMelee = true; -- false để bỏ qua mua võ và cày mastery võ
+    Sword = {
+        "Yama";
+        "Tushita";
+        "Cursed Dual Katana";
+    };
+    Gun = {
+            };
+    ["Auto Active Race V4"] = true;
+    ["FPS Limit"] = 60;
+    ["Auto Load"] = true;
+    ["Boost FPS"] = true;
+    ["Hop Fruits"] = true; -- Bật để hop tìm trái 1M lên sea 3
+    ["Hop Near"] = {Enabled = false; Distance = 500;};-- Hop khi có người chơi khác ở gần i'm gay
+    ["Webhook"] = {
+        ["URL"] = ""; -- Discord webhook URL; để trống để tắt
+        ["Interval"] = 300; -- Gửi báo cáo mỗi 300 giây
+    };
+};
+loadstring(game:HttpGet("https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/kaitun.lua"))()
