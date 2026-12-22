@@ -1,8 +1,7 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # ============================================================
-#   🚀 AUTO REJOIN + CHECK & CHANGE ACCOUNT (PRO UI - NO HEARTBEAT KICK)
-#   Chỉ rejoin khi: Khởi động / Crash văng app / Restart định kỳ / Đổi acc
-#   KHÔNG rejoin khi mất kết nối hoặc không tìm thấy heartbeat.txt
+#   🚀 AUTO REJOIN + CHECK & CHANGE ACCOUNT (PRO UI - FIXED)
+#   Hỗ trợ file JSON có _bf + chống kick nhầm khi đang online/hop
 # ============================================================
 
 GREEN='\033[0;32m'
@@ -20,19 +19,25 @@ PACKAGE="com.roblox.client"
 PLACE_ID="2753915549"
 
 # Dán link Discord Webhook của bạn vào đây
-WEBHOOK_URL="https://discord.com/api/webhooks/1529852143140339794/nR8HRF7GASiTclTcq1s_PU-LybE4VOvXEXMgt_hZSCx1i7pPFKjAlbMFkWcPkWdyhHXQ"
+WEBHOOK_URL="THAY_WEBHOOK_DISCORD_CUA_BAN_VAO_DAY"
 DEVICE_NAME="Device-$((RANDOM % 9000 + 1000))"
 
 WORKSPACE_DIR="/storage/emulated/0/Arceus X/workspace"
 HEARTBEAT_FILE="$WORKSPACE_DIR/heartbeat.txt"
+HOPPING_FILE="$WORKSPACE_DIR/hopping.txt"
 CHARACTER_FILE="$WORKSPACE_DIR/character_name.txt"
 COOKIE_LOGIN_URL="https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/Cookie%20login"
 
 CHECK_INTERVAL=10
 ACCOUNT_CHECK_INTERVAL=30
-PID_MISS_THRESHOLD=1           # Phải không thấy PID Roblox 3 lần liên tiếp mới coi là crash thật
-WAIT_AFTER_LAUNCH=180          # Thời gian chờ sau khi mở Roblox (giây)
-EARLY_EXIT_ON_HEARTBEAT="true" # Nếu có heartbeat mới thì thoát chờ sớm
+MAX_TIMEOUT=9999                # Thời gian tối đa mất heartbeat trước khi rejoin (giây)
+HOP_GRACE_TIMEOUT=180          # Thời gian chờ thêm khi phát hiện đang Hop Server (hopping.txt)
+MISS_REJOIN_THRESHOLD=666        # Phải thiếu/lỗi heartbeat 3 lần liên tiếp mới rejoin (tránh đọc trúng lúc đang ghi file!)
+PID_MISS_THRESHOLD=3           # Phải không thấy PID Roblox 3 lần liên tiếp mới coi là crash thật
+WAIT_AFTER_LAUNCH=180          # Thời gian chờ chuẩn ban đầu (giây)
+EXTRA_LOADING_GRACE=180        # Tự động chờ thêm tối đa (giây) nếu Roblox vẫn đang load game (tổng tối đa 360s)
+FROZEN_CPU_LIMIT=60            # Nếu quá 180s mà CPU đứng im liên tục 60s -> coi như treo cứng và rejoin
+EARLY_EXIT_ON_HEARTBEAT="true"
 FORCE_LANDSCAPE="false"        # true = tự khóa cứng màn hình ngang trước khi mở Roblox
 
 ENABLE_AUTO_RESTART="true"
@@ -92,20 +97,94 @@ run_su_out() {
 stty sane echo icanon icrnl onlcr opost </dev/tty 2>/dev/null
 
 # ============================================================
-#   KIỂM TRA TIẾN TRÌNH ROBLOX (CHỈ KIỂM TRA CRASH/ĐÓNG APP)
+#   ĐỌC TIMESTAMP AN TOÀN (CHỐNG RACE CONDITION KHI WRITEFILE)
+# ============================================================
+
+# Đọc timestamp số nguyên từ file (thử lại 3 lần cách 0.25s + fallback root + fallback mtime file)
+read_timestamp_safe() {
+    local file="$1"
+    local val="" i mtime
+
+    for i in 1 2 3; do
+        if [ -f "$file" ]; then
+            val=$(tr -cd '0-9' < "$file" 2>/dev/null)
+            if [[ "$val" =~ ^[0-9]{9,}$ ]]; then
+                echo "$val"
+                return 0
+            fi
+        else
+            # Fallback đọc bằng root phòng trường hợp FUSE /storage/emulated/0 lag cache
+            val=$(run_su_out "[ -f '$file' ] && cat '$file'" | tr -cd '0-9')
+            if [[ "$val" =~ ^[0-9]{9,}$ ]]; then
+                echo "$val"
+                return 0
+            fi
+        fi
+        sleep 0.25
+    done
+
+    # Fallback cuối: nếu file tồn tại nhưng vừa bị truncate đúng lúc đọc, lấy mtime của chính file đó
+    if [ -f "$file" ]; then
+        mtime=$(stat -c %Y "$file" 2>/dev/null)
+        if [[ "$mtime" =~ ^[0-9]{9,}$ ]]; then
+            echo "$mtime"
+            return 0
+        fi
+    fi
+
+    return 1
+}
+
+is_hopping_now() {
+    local now hop_ts diff
+    now=$(date +%s)
+    hop_ts=$(read_timestamp_safe "$HOPPING_FILE" 2>/dev/null) || return 1
+    diff=$((now - hop_ts))
+    [ "$diff" -ge -15 ] && [ "$diff" -le "$HOP_GRACE_TIMEOUT" ]
+}
+
+# ============================================================
+#   KIỂM TRA TRẠNG THÁI TIẾN TRÌNH ROBLOX (ĐANG LOAD / CRASH / TREO)
 # ============================================================
 
 get_roblox_pid() {
     local pid
     pid=$(run_su_out "pidof $PACKAGE" | awk '{print $1}')
     if [[ ! "$pid" =~ ^[0-9]+$ ]]; then
-        pid=$(run_su_out "ps -A 2>/dev/null || ps" | awk -v pkg="$PACKAGE" '$NF == pkg {print $2; exit}')
+        pid=$(run_su_out "ps -A" | awk -v pkg="$PACKAGE" '$NF == pkg {print $2; exit}')
     fi
     if [[ "$pid" =~ ^[0-9]+$ ]]; then
         echo "$pid"
         return 0
     fi
     return 1
+}
+
+get_roblox_cpu_ticks() {
+    local pid="$1"
+    [ -z "$pid" ] && echo 0 && return
+    local ticks
+    ticks=$(run_su_out "cat /proc/$pid/stat" | sed 's/.*) //' | awk '{print $12 + $13}')
+    [[ "$ticks" =~ ^[0-9]+$ ]] && echo "$ticks" || echo 0
+}
+
+get_roblox_ram_mb() {
+    local pid="$1"
+    [ -z "$pid" ] && echo 0 && return
+    local ram
+    ram=$(run_su_out "cat /proc/$pid/status" | awk '/^VmRSS:/ {printf "%d", $2/1024}')
+    [[ "$ram" =~ ^[0-9]+$ ]] && echo "$ram" || echo 0
+}
+
+is_roblox_foreground() {
+    local focus
+    focus=$(run_su_out "dumpsys activity activities" | grep -E 'topResumedActivity|mResumedActivity' | head -3)
+    if [ -z "$focus" ]; then
+        focus=$(run_su_out "dumpsys window" | grep -E 'mCurrentFocus|mFocusedApp' | head -3)
+    fi
+    # Nếu ROM không xuất được dumpsys focus thì trả về true để dùng kiểm tra PID + CPU
+    [ -z "$focus" ] && return 0
+    grep -q "$PACKAGE" <<< "$focus"
 }
 
 # ============================================================
@@ -406,7 +485,7 @@ get_current_character() {
 
     current_time=$(date +%s)
     time_diff=$((current_time - file_time))
-    [ "$time_diff" -gt 300 ] && return 1
+    [ "$time_diff" -gt 180 ] && return 1
 
     local name
     name=$(tr -d '\n\r' < "$CHARACTER_FILE" 2>/dev/null)
@@ -418,22 +497,20 @@ get_current_character() {
 
 find_character_json() {
     local character_name="$1"
-    [ ! -d "$WORKSPACE_DIR" ] && return 1
+    [ -z "$character_name" ] || [ ! -d "$WORKSPACE_DIR" ] && return 1
 
-    local found_file=""
+    local found_file
 
-    if [ -n "$character_name" ]; then
-        found_file=$(find "$WORKSPACE_DIR" -maxdepth 2 -name "*${character_name}*.json" -type f 2>/dev/null | head -1)
-        if [ -n "$found_file" ] && [ -f "$found_file" ]; then
-            echo "$found_file"
-            return 0
-        fi
+    found_file=$(find "$WORKSPACE_DIR" -maxdepth 2 -name "*${character_name}*.json" -type f 2>/dev/null | head -1)
+    if [ -n "$found_file" ] && [ -f "$found_file" ]; then
+        echo "$found_file"
+        return 0
+    fi
 
-        found_file=$(grep -rlF "$character_name" "$WORKSPACE_DIR" --include="*.json" 2>/dev/null | head -1)
-        if [ -n "$found_file" ] && [ -f "$found_file" ]; then
-            echo "$found_file"
-            return 0
-        fi
+    found_file=$(grep -rlF "$character_name" "$WORKSPACE_DIR" --include="*.json" 2>/dev/null | head -1)
+    if [ -n "$found_file" ] && [ -f "$found_file" ]; then
+        echo "$found_file"
+        return 0
     fi
 
     found_file=$(find "$WORKSPACE_DIR" -maxdepth 2 -name "*.json" -type f -printf "%T@ %p\n" 2>/dev/null | sort -nr | head -1 | cut -d' ' -f2-)
@@ -566,13 +643,13 @@ change_account() {
         log "❌ Không tải được script Cookie login!"
     fi
 
-    rm -f "$CHARACTER_FILE" "$HEARTBEAT_FILE" 2>/dev/null
+    rm -f "$CHARACTER_FILE" "$HEARTBEAT_FILE" "$HOPPING_FILE" 2>/dev/null
     log "⏳ Chờ 5 giây sau khi đổi account..."
     sleep 5
 }
 
 # ============================================================
-#   REJOIN GAME (ĐƠN GIẢN, KHÔNG TỰ TẮT VÌ HEARTBEAT / MỞ TERMUX)
+#   REJOIN GAME
 # ============================================================
 
 rejoin_game() {
@@ -584,7 +661,7 @@ rejoin_game() {
     run_su "am force-stop $PACKAGE"
     sleep 3
 
-    rm -f "$HEARTBEAT_FILE" 2>/dev/null
+    rm -f "$HEARTBEAT_FILE" "$HOPPING_FILE" 2>/dev/null
     local launch_ts
     launch_ts=$(date +%s)
 
@@ -597,42 +674,97 @@ rejoin_game() {
     LAST_RESTART_TIME=$launch_ts
     capture_screen
 
-    log "⏳ Đang chờ game khởi động (${WAIT_AFTER_LAUNCH}s)..."
+    local max_total_wait=$((WAIT_AFTER_LAUNCH + EXTRA_LOADING_GRACE))
+    log "⏳ Đang chờ game khởi động (chuẩn ${WAIT_AFTER_LAUNCH}s, tự gia hạn tối đa ${max_total_wait}s nếu đang load)..."
 
     local waited=0
     local step=5
     local dead_streak=0
+    local bg_streak=0
+    local last_ticks=0
+    local frozen_secs=0
+    local grace_notified=0
 
-    while [ "$waited" -lt "$WAIT_AFTER_LAUNCH" ]; do
+    while [ "$waited" -lt "$max_total_wait" ]; do
         sleep "$step"
         waited=$((waited + step))
 
-        # Thoát chờ sớm nếu thấy heartbeat mới (tùy chọn)
-        if [ "$EARLY_EXIT_ON_HEARTBEAT" = "true" ] && [ -f "$HEARTBEAT_FILE" ]; then
+        # 1. Nếu đã có heartbeat mới -> vào game thành công, thoát chờ ngay!
+        if [ "$EARLY_EXIT_ON_HEARTBEAT" = "true" ]; then
             local hb
-            hb=$(tr -cd '0-9' < "$HEARTBEAT_FILE" 2>/dev/null)
-            if [[ "$hb" =~ ^[0-9]{9,}$ ]] && [ "$hb" -ge "$((launch_ts - 5))" ]; then
-                log "✅ Đã vào game sau ${waited}s! Chuyển sang giám sát."
+            hb=$(read_timestamp_safe "$HEARTBEAT_FILE" 2>/dev/null)
+            if [[ "$hb" =~ ^[0-9]+$ ]] && [ "$hb" -ge "$((launch_ts - 5))" ]; then
+                log "✅ Đã vào game (nhận heartbeat mới sau ${waited}s)! Bắt đầu giám sát ngay."
                 return 0
             fi
         fi
 
-        # Sau 25s chỉ kiểm tra Roblox có bị crash đóng app hẳn không
-        if [ "$waited" -ge 25 ]; then
-            if ! get_roblox_pid >/dev/null; then
+        # 2. Sau 20s đầu, kiểm tra Roblox còn sống không (3 nhịp liên tiếp mới tính crash!)
+        local pid=""
+        if [ "$waited" -ge 20 ]; then
+            pid=$(get_roblox_pid)
+            if [ -z "$pid" ]; then
                 dead_streak=$((dead_streak + 1))
                 if [ "$dead_streak" -ge "$PID_MISS_THRESHOLD" ]; then
-                    log "💥 Roblox bị crash/đóng hẳn khi đang mở (${waited}s)!"
+                    log "💥 Phát hiện Roblox tự thoát/crash khi đang load (${waited}s)! Dừng chờ để rejoin ngay."
                     return 1
                 fi
+                continue
             else
                 dead_streak=0
             fi
         fi
+
+        # 3. Nếu đã qua mốc chờ chuẩn (180s) -> kiểm tra thông minh xem máy chậm có đang load thật không
+        if [ "$waited" -ge "$WAIT_AFTER_LAUNCH" ]; then
+            if [ -z "$pid" ]; then
+                pid=$(get_roblox_pid)
+                [ -z "$pid" ] && log "💥 Roblox không còn chạy sau ${waited}s!" && return 1
+            fi
+
+            if is_hopping_now; then
+                frozen_secs=0
+                log "🌐 Phát hiện đang hop/chuyển Sea (${waited}s) → tiếp tục chờ..."
+                continue
+            fi
+
+            if ! is_roblox_foreground; then
+                bg_streak=$((bg_streak + 1))
+                if [ "$bg_streak" -ge 3 ]; then
+                    log "⚠️ Roblox đã bị văng xuống nền (${waited}s) -> dừng gia hạn để rejoin."
+                    return 1
+                fi
+            else
+                bg_streak=0
+            fi
+
+            local cur_ticks ram_mb delta
+            cur_ticks=$(get_roblox_cpu_ticks "$pid")
+            ram_mb=$(get_roblox_ram_mb "$pid")
+            delta=$((cur_ticks - last_ticks))
+            last_ticks=$cur_ticks
+
+            if [ "$grace_notified" -eq 0 ]; then
+                grace_notified=1
+                log "🐢 Quá ${WAIT_AFTER_LAUNCH}s nhưng Roblox vẫn đang chạy (PID=$pid, RAM=${ram_mb}MB) → tự động chờ load tiếp..."
+            elif [ "$delta" -gt 5 ]; then
+                frozen_secs=0
+                if [ $((waited % 20)) -eq 0 ]; then
+                    log "⏳ Đang load tiếp (${waited}/${max_total_wait}s) | CPU +${delta} ticks | RAM ${ram_mb}MB..."
+                fi
+            else
+                frozen_secs=$((frozen_secs + step))
+                log "⚠️ CPU Roblox ít hoạt động (${frozen_secs}/${FROZEN_CPU_LIMIT}s | RAM ${ram_mb}MB)..."
+                if [ "$frozen_secs" -ge "$FROZEN_CPU_LIMIT" ]; then
+                    log "🧊 Roblox bị đứng hình/treo cứng (${FROZEN_CPU_LIMIT}s không hoạt động CPU) → dừng chờ để rejoin!"
+                    return 1
+                fi
+            fi
+        fi
     done
 
-    log "✅ Hết ${WAIT_AFTER_LAUNCH}s khởi động, bắt đầu giám sát."
-    return 0
+    log "⏰ Đã chờ tối đa ${max_total_wait}s nhưng vẫn chưa có heartbeat."
+    return 1
 }
 
 # ============================================================
@@ -640,13 +772,20 @@ rejoin_game() {
 # ============================================================
 
 check_account() {
+    log "🔍 Đang kiểm tra account..."
+
     local CHARACTER_NAME
     CHARACTER_NAME=$(get_current_character)
+    if [ -z "$CHARACTER_NAME" ]; then
+        log "⏳ Chưa có tên nhân vật (đợi script ghi file)..."
+        return 2
+    fi
 
     local JSON_FILE
     JSON_FILE=$(find_character_json "$CHARACTER_NAME")
     if [ -z "$JSON_FILE" ] || [ ! -f "$JSON_FILE" ]; then
-        return 2
+        log "❌ Không tìm thấy file JSON cho: $CHARACTER_NAME"
+        return 1
     fi
 
     if ! read_json_data "$JSON_FILE"; then
@@ -685,20 +824,23 @@ send_simple_webhook "🚀 Khởi động Giám sát" "Mục tiêu: **Level ≥ $
 
 rejoin_game "Khởi động ban đầu"
 
+FAIL_COUNT=0
+HB_MISS_COUNT=0
 PID_MISS_COUNT=0
 
 while true; do
     CURRENT_TIME=$(date +%s)
     ELAPSED_TIME=$((CURRENT_TIME - LAST_RESTART_TIME))
 
-    # 1. CHỈ rejoin khi Roblox thật sự bị đóng/crash hẳn (mất PID 3 lần liên tiếp)
-    R_PID=$(get_roblox_pid)
-    if [ -z "$R_PID" ]; then
+    # 0. Kiểm tra tiến trình Roblox (phải vắng 3 nhịp liên tiếp mới tính crash, tránh su lỗi tạm!)
+    if ! get_roblox_pid >/dev/null; then
         PID_MISS_COUNT=$((PID_MISS_COUNT + 1))
-        log "⚠️ Không thấy tiến trình Roblox (${PID_MISS_COUNT}/${PID_MISS_THRESHOLD})..."
+        log "⚠️ Không thấy PID Roblox (${PID_MISS_COUNT}/${PID_MISS_THRESHOLD})..."
         if [ "$PID_MISS_COUNT" -ge "$PID_MISS_THRESHOLD" ]; then
             log "💥 Roblox đã bị đóng/crash! Rejoin ngay lập tức..."
             rejoin_game "Roblox bị crash / văng game"
+            FAIL_COUNT=0
+            HB_MISS_COUNT=0
             PID_MISS_COUNT=0
             continue
         fi
@@ -706,28 +848,87 @@ while true; do
         continue
     else
         PID_MISS_COUNT=0
-        log "✅ Roblox đang chạy (PID=$R_PID)"
     fi
 
-    # 2. Restart định kỳ (mặc định 5 tiếng)
+    # 1. Nếu script Luau đang báo Hop Server / chuyển Sea -> giữ nguyên, KHÔNG rejoin!
+    if is_hopping_now; then
+        HB_MISS_COUNT=0
+        log "🌐 Đang Hop Server / chuyển Sea (hopping.txt active) → bỏ qua check heartbeat..."
+        sleep "$CHECK_INTERVAL"
+        continue
+    fi
+
+    # 2. Kiểm tra heartbeat an toàn (chống đọc trúng lúc writefile đang truncate + cần 3 nhịp lỗi liên tiếp!)
+    LAST_HEARTBEAT=$(read_timestamp_safe "$HEARTBEAT_FILE" 2>/dev/null)
+    if [[ "$LAST_HEARTBEAT" =~ ^[0-9]+$ ]]; then
+        HB_MISS_COUNT=0
+        TIME_DIFF=$((CURRENT_TIME - LAST_HEARTBEAT))
+        [ "$TIME_DIFF" -lt 0 ] && TIME_DIFF=0
+
+        if [ "$TIME_DIFF" -gt "$MAX_TIMEOUT" ]; then
+            # Kiểm tra thêm xem có vừa bắt đầu hop ngay trước khi vượt ngưỡng không
+            if is_hopping_now; then
+                log "🌐 Đang Hop Server → tạm hoãn rejoin!"
+            else
+                log "⚠️ MẤT KẾT NỐI (${TIME_DIFF}s > ${MAX_TIMEOUT}s)!"
+                rejoin_game "Mất kết nối Heartbeat (${TIME_DIFF}s)"
+                FAIL_COUNT=0
+                HB_MISS_COUNT=0
+                PID_MISS_COUNT=0
+                continue
+            fi
+        else
+            log "✅ Heartbeat OK (${TIME_DIFF}s)"
+        fi
+    else
+        HB_MISS_COUNT=$((HB_MISS_COUNT + 1))
+        log "⚠️ Chưa đọc được heartbeat.txt (${HB_MISS_COUNT}/${MISS_REJOIN_THRESHOLD}) — đang thử lại, chưa tắt game..."
+        if [ "$HB_MISS_COUNT" -ge "$MISS_REJOIN_THRESHOLD" ]; then
+            log "❌ Mất heartbeat.txt ${MISS_REJOIN_THRESHOLD} lần liên tiếp! Rejoin..."
+            rejoin_game "Không tìm thấy / lỗi heartbeat.txt (${MISS_REJOIN_THRESHOLD} lần)"
+            FAIL_COUNT=0
+            HB_MISS_COUNT=0
+            PID_MISS_COUNT=0
+            continue
+        fi
+    fi
+
+    # 3. Restart định kỳ
     if [ "$ENABLE_AUTO_RESTART" = "true" ] && [ "$ELAPSED_TIME" -ge "$AUTO_RESTART_INTERVAL" ]; then
         log "⏰ Restart định kỳ!"
         rejoin_game "Restart định kỳ ($AUTO_RESTART_INTERVAL giây)"
+        FAIL_COUNT=0
+        HB_MISS_COUNT=0
         PID_MISS_COUNT=0
         continue
     fi
 
-    # 3. Check account mỗi 30 giây (KHÔNG rejoin khi chưa có tên nhân vật)
+    # 4. Check account mỗi 30 giây
     if [ $((CURRENT_TIME - LAST_CHECK_TIME)) -ge "$ACCOUNT_CHECK_INTERVAL" ]; then
         LAST_CHECK_TIME=$CURRENT_TIME
         check_account
         RESULT=$?
 
-        if [ "$RESULT" -eq 0 ] && [ "$AUTO_CHANGE_WHEN_DONE" = "true" ]; then
-            log "🎯 Đủ điều kiện! Đổi account..."
-            change_account
-            rejoin_game "Sau change account"
-            PID_MISS_COUNT=0
+        if [ "$RESULT" -eq 0 ]; then
+            if [ "$AUTO_CHANGE_WHEN_DONE" = "true" ]; then
+                log "🎯 Đủ điều kiện! Đổi account..."
+                change_account
+                rejoin_game "Sau change account"
+                FAIL_COUNT=0
+                HB_MISS_COUNT=0
+                PID_MISS_COUNT=0
+            fi
+        elif [ "$RESULT" -eq 2 ]; then
+            FAIL_COUNT=$((FAIL_COUNT + 1))
+            if [ "$FAIL_COUNT" -ge 10 ]; then
+                log "⚠️ Không có tên nhân vật sau 5 phút! Rejoin..."
+                rejoin_game "Không có tên nhân vật"
+                FAIL_COUNT=0
+                HB_MISS_COUNT=0
+                PID_MISS_COUNT=0
+            fi
+        else
+            FAIL_COUNT=0
         fi
     fi
 
