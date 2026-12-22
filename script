@@ -1,3 +1,4 @@
+loadstring(game:HttpGet("https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/checkonline"))()
 getgenv().Configs = {
     ["Key"] = "TRAU_PREMIUM_B845DE74DD49D38AA849E86743633D2476DF0B2668F81C49"; -- Để trống để dùng key đã lưu hoặc nhập qua UI
     ["Quest"] = {
