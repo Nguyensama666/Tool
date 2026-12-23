@@ -19,7 +19,7 @@ PACKAGE="com.roblox.client"
 PLACE_ID="2753915549"
 
 # Dán link Discord Webhook của bạn vào đây
-WEBHOOK_URL="THAY_WEBHOOK_DISCORD_CUA_BAN_VAO_DAY"
+WEBHOOK_URL="https://discord.com/api/webhooks/1529852143140339794/nR8HRF7GASiTclTcq1s_PU-LybE4VOvXEXMgt_hZSCx1i7pPFKjAlbMFkWcPkWdyhHXQ"
 DEVICE_NAME="Device-$((RANDOM % 9000 + 1000))"
 
 WORKSPACE_DIR="/storage/emulated/0/Arceus X/workspace"
