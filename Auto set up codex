@@ -206,19 +206,93 @@ if ! command -v python3 &>/dev/null; then
     exit 1
 fi
 
-if ! python3 -m pip --version &>/dev/null; then
-    echo "🔧 Đang cài pip cho Python..."
-    apt-get install -y -o Dpkg::Options::="--force-confold" python-pip 2>/dev/null || python3 -m ensurepip --upgrade 2>/dev/null
+install_requests_without_pip() {
+    echo "⚡ Dùng trình cài trực tiếp PyPI (bỏ qua lỗi pip trên Termux)..."
+    python3 - << 'PYEOF'
+import json, os, site, ssl, sys, urllib.request, zipfile, tempfile
+
+ctx = ssl.create_default_context()
+try:
+    urllib.request.urlopen("https://pypi.org/pypi/requests/json", timeout=8, context=ctx).close()
+except Exception:
+    ctx = ssl._create_unverified_context()
+
+site_dirs = [p for p in (site.getsitepackages() + [site.getusersitepackages()]) if p]
+target_dir = None
+for d in site_dirs:
+    try:
+        os.makedirs(d, exist_ok=True)
+        if os.access(d, os.W_OK):
+            target_dir = d
+            break
+    except Exception:
+        pass
+
+if not target_dir:
+    sys.exit(1)
+
+def install_wheel(pkg):
+    url = f"https://pypi.org/pypi/{pkg}/json"
+    with urllib.request.urlopen(url, timeout=15, context=ctx) as r:
+        data = json.loads(r.read().decode("utf-8"))
+    whl_url = None
+    for u in data.get("urls", []):
+        fn = u.get("filename", "")
+        if fn.endswith("none-any.whl"):
+            whl_url = u["url"]
+            break
+    if not whl_url:
+        return False
+    with tempfile.NamedTemporaryFile(suffix=".whl", delete=False) as tf:
+        tmp_path = tf.name
+    try:
+        with urllib.request.urlopen(whl_url, timeout=30, context=ctx) as r, open(tmp_path, "wb") as f:
+            while True:
+                chunk = r.read(65536)
+                if not chunk:
+                    break
+                f.write(chunk)
+        with zipfile.ZipFile(tmp_path) as zf:
+            zf.extractall(target_dir)
+        return True
+    finally:
+        try:
+            os.remove(tmp_path)
+        except Exception:
+            pass
+
+for pkg in ("urllib3", "idna", "certifi"):
+    install_wheel(pkg)
+if not install_wheel("charset-normalizer"):
+    install_wheel("chardet")
+install_wheel("requests")
+PYEOF
+}
+
+if ! python3 -c "import requests" &>/dev/null; then
+    # Cách 1: Thử cài bằng pip bình thường
+    if python3 -m pip --version &>/dev/null; then
+        python3 -m pip install --no-cache-dir -q requests 2>/dev/null \
+            || python3 -m pip install --no-cache-dir -q --break-system-packages requests 2>/dev/null
+    fi
 fi
 
 if ! python3 -c "import requests" &>/dev/null; then
-    python3 -m pip install -q requests 2>/dev/null \
-        || python3 -m pip install -q --break-system-packages requests 2>/dev/null \
-        || pip install -q requests 2>/dev/null
+    # Cách 2: Nếu pip bị lỗi (vd: TypeError NoneType trên Termux) -> cài trực tiếp wheel PyPI không cần pip!
+    install_requests_without_pip
+fi
+
+if ! python3 -c "import requests" &>/dev/null; then
+    # Cách 3: Cập nhật lại python + python-pip từ mirror sạch rồi cài lại
+    echo "🔧 Đang sửa lại Python & pip từ mirror sạch..."
+    install_termux_packages python python-pip >/dev/null 2>&1
+    python3 -m pip install --no-cache-dir -q requests 2>/dev/null || install_requests_without_pip
 fi
 
 if python3 -c "import requests" &>/dev/null; then
     echo "✅ MÔI TRƯỜNG ĐÃ SẴN SÀNG!"
+elif check_cookies_db && check_mt_apk; then
+    echo "⚠️ Không cài được requests nhưng file đã có sẵn -> bỏ qua và chạy tiếp!"
 else
     echo "❌ Không cài được thư viện Python requests!"
     exit 1
