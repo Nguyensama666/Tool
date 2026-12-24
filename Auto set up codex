@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # ============================================================
-# AUTO ROBLOX - TỰ ĐỘNG FULL (OPTIMIZED - FIXED TTY)
+# AUTO ROBLOX - TỰ ĐỘNG FULL (OPTIMIZED - AUTO MIRROR FIX)
 # ============================================================
 
 export DEBIAN_FRONTEND=noninteractive
@@ -46,7 +46,17 @@ TOOL1_URL="https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/
 COOKIE_LOGIN_URL="https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/Cookie%20login"
 LUA_SCRIPT_URL="https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/script"
 AUTO_REJOIN_URL="https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/Auto%20rejoin%20roblox"
+AUTO_REBOOT_URL="https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/autoreboot"
 EXTRA_GIST_URL="https://gist.githubusercontent.com/zam2109/91b5882023083cc73262eff796e1e31d/raw/2010a27aee4bfa0648dc1837e2c9731dd4c99df0/gistfile1.txt"
+
+# Danh sách mirror Termux ổn định (tự động đổi nếu gặp mirror lỗi sync như sau.edu.cn)
+TERMUX_MIRRORS=(
+    "https://packages-cf.termux.dev/apt/termux-main"
+    "https://packages.termux.dev/apt/termux-main"
+    "https://mirror.albony.in/termux/termux-main"
+    "https://grimler.se/termux/termux-main"
+    "https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main"
+)
 
 log() {
     [ "$ENABLE_LOGGING" != "true" ] && return
@@ -56,6 +66,42 @@ log() {
     else
         echo "$msg" | tee -a "$HOME/auto_log.txt"
     fi
+}
+
+# ====== HÀM CÀI GÓI TERMUX CHỐNG LỖI MIRROR SYNC ======
+install_termux_packages() {
+    local pkgs=("$@")
+    [ ${#pkgs[@]} -eq 0 ] && return 0
+
+    local sources_file="$PREFIX/etc/apt/sources.list"
+    local lists_dir="$PREFIX/var/lib/apt/lists"
+
+    for mirror in "${TERMUX_MIRRORS[@]}"; do
+        echo "🌐 Đang dùng mirror: $mirror"
+        echo "deb $mirror stable main" > "$sources_file"
+        # Dọn các repo phụ cũ (game/science hoặc mirror sau.edu.cn bị lỗi sync) tránh làm hỏng apt-get update
+        rm -f "$PREFIX/etc/apt/sources.list.d/"*.list 2>/dev/null
+        # Xóa sạch cache index cũ để tránh lỗi "File has unexpected size / Mirror sync in progress"
+        rm -rf "${lists_dir:?}/"* 2>/dev/null
+        mkdir -p "$lists_dir/partial"
+
+        if apt-get update -y \
+            -o Acquire::Retries=2 \
+            -o Acquire::http::Timeout=15 \
+            -o Acquire::https::Timeout=15 \
+            -o Dpkg::Options::="--force-confold"; then
+            if apt-get install -y \
+                -o Acquire::Retries=2 \
+                -o Dpkg::Options::="--force-confold" \
+                "${pkgs[@]}"; then
+                echo "✅ Cài đặt gói thành công từ $mirror!"
+                return 0
+            fi
+        fi
+        echo "⚠️ Mirror $mirror bị lỗi hoặc đang sync, tự chuyển sang mirror kế tiếp..."
+    done
+
+    return 1
 }
 
 download_file() {
@@ -138,24 +184,37 @@ fi
 
 NEED_PKGS=()
 command -v python3 &>/dev/null || NEED_PKGS+=(python)
-command -v pip     &>/dev/null || NEED_PKGS+=(python-pip)
 command -v sqlite3 &>/dev/null || NEED_PKGS+=(sqlite)
 command -v curl    &>/dev/null || NEED_PKGS+=(curl)
 command -v wget    &>/dev/null || NEED_PKGS+=(wget)
 command -v git     &>/dev/null || NEED_PKGS+=(git)
+command -v jq      &>/dev/null || NEED_PKGS+=(jq)
 
 if [ ${#NEED_PKGS[@]} -gt 0 ]; then
-    echo "[1/3] Cập nhật kho gói Termux..."
-    pkg update -y -o Dpkg::Options::="--force-confold" >/dev/null 2>&1
-    echo "[2/3] Cài các gói còn thiếu: ${NEED_PKGS[*]}..."
-    pkg install -y -o Dpkg::Options::="--force-confold" "${NEED_PKGS[@]}" openssl ca-certificates
+    echo "[1-2/3] Cập nhật & cài các gói còn thiếu: ${NEED_PKGS[*]}..."
+    if ! install_termux_packages "${NEED_PKGS[@]}" openssl ca-certificates; then
+        echo "❌ Không thể cài đặt gói từ tất cả mirror Termux! Kiểm tra lại mạng."
+        exit 1
+    fi
 else
     echo "[1-2/3] Các gói hệ thống đã cài sẵn, bỏ qua để tiết kiệm thời gian!"
 fi
 
 echo "[3/3] Kiểm tra Python requests..."
+if ! command -v python3 &>/dev/null; then
+    echo "❌ Python3 vẫn chưa được cài thành công!"
+    exit 1
+fi
+
+if ! python3 -m pip --version &>/dev/null; then
+    echo "🔧 Đang cài pip cho Python..."
+    apt-get install -y -o Dpkg::Options::="--force-confold" python-pip 2>/dev/null || python3 -m ensurepip --upgrade 2>/dev/null
+fi
+
 if ! python3 -c "import requests" &>/dev/null; then
-    pip install -q requests || python3 -m pip install -q requests
+    python3 -m pip install -q requests 2>/dev/null \
+        || python3 -m pip install -q --break-system-packages requests 2>/dev/null \
+        || pip install -q requests 2>/dev/null
 fi
 
 if python3 -c "import requests" &>/dev/null; then
@@ -320,16 +379,25 @@ sync
 run_su "sync" 2>/dev/null
 
 # ============================================================
-# SCRIPT BỔ SUNG & AUTO REJOIN
+# SCRIPT BỔ SUNG + CÀI AUTO-START KHI REBOOT + AUTO REJOIN
 # ============================================================
 if [ -n "$EXTRA_GIST_URL" ]; then
     log "📥 Đang chạy script bổ sung..."
     run_remote_bash "$EXTRA_GIST_URL" "extra_gist" 2>&1 | tee -a "$LOG_FILE"
 fi
 
+if [ -n "$AUTO_REBOOT_URL" ]; then
+    log "🔁 Đang cài tự chạy lại Auto Rejoin khi máy reboot..."
+    run_remote_bash "$AUTO_REBOOT_URL" "autoreboot"
+fi
+
 echo ""
 echo "═══════════════════════════════════════════════"
 echo "    ✅ HOÀN TẤT SETUP! BẮT ĐẦU AUTO REJOIN..."
 echo "═══════════════════════════════════════════════"
+
+# Ghi PID hiện tại để Hook ~/.bashrc không mở trùng bản thứ 2 khi đang chạy
+echo "$$" > "$HOME/.auto_rejoin.pid"
+trap 'rm -f "$HOME/.auto_rejoin.pid"' EXIT INT TERM
 
 run_remote_bash "$AUTO_REJOIN_URL" "auto_rejoin"
