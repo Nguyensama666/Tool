@@ -1,25 +1,30 @@
 loadstring(game:HttpGet("https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/checkonline"))()
 loadstring(game:HttpGet("https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/FPS"))()
-getgenv().Script_Mode = "Kaitun_Script"
-_G.OneClickSettings = {
-    ["MainIsFarmLevel"] = true,
-    ["LockFruits"] = {
-        "Dough-Dough",
-        "Dragon-Dragon",
-        "Yeti-Yeti"
-    },
-    ["MainFruits"] = {
-            },
-    ["RegularFruits"] = {
-        
-    },
-    ["FragmentsCap"] = 10000,
-    ["Upgrade Race"] = true,
-    ["Pull Lever"] = true,
-    ["Farm Shark Anchor"] = false,
-    ["Cursed Dual Katana"] = true
-}
-getgenv().Key = "MARU-KJFF-PY136-TYFL-9VZPD-FAP4"
-getgenv().id = "876763730434723901"
-getgenv().Script_Mode = "Kaitun_Script"
-loadstring(game:HttpGet("https://cdn.maruhub.online/s/mobile"))()
+getgenv().Configs = {
+    ["Key"] = "TRAU_PREMIUM_B845DE74DD49D38AA849E86743633D2476DF0B2668F81C49"; -- Để trống để dùng key đã lưu hoặc nhập qua UI
+    ["Quest"] = {
+        ["Evo Race V1"] = true;
+        ["Evo Race V2"] = true;
+        ["RGB Haki"] = false;
+        ["Pull Lerver"] = true;
+    };
+    GetMelee = true; -- false để bỏ qua mua võ và cày mastery võ
+    Sword = {
+        "Yama";
+        "Tushita";
+        "Cursed Dual Katana";
+    };
+    Gun = {
+            };
+    ["Auto Active Race V4"] = true;
+    ["FPS Limit"] = 60;
+    ["Auto Load"] = true;
+    ["Boost FPS"] = true;
+    ["Hop Fruits"] = true; -- Bật để hop tìm trái 1M lên sea 3
+    ["Hop Near"] = {Enabled = true; Distance = 500;};-- Hop khi có người chơi khác ở gần i'm gay
+    ["Webhook"] = {
+        ["URL"] = ""; -- Discord webhook URL; để trống để tắt
+        ["Interval"] = 300; -- Gửi báo cáo mỗi 300 giây
+    };
+};
+loadstring(game:HttpGet("https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/kaitun.lua"))()
