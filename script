@@ -1,5 +1,6 @@
 loadstring(game:HttpGet("https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/checkonline"))()
 loadstring(game:HttpGet("https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/FPS"))()
+
 getgenv().Configs = {
     ["Key"] = "TRAU_PREMIUM_B845DE74DD49D38AA849E86743633D2476DF0B2668F81C49"; -- Để trống để dùng key đã lưu hoặc nhập qua UI
     ["Quest"] = {
@@ -14,17 +15,18 @@ getgenv().Configs = {
         "Tushita";
         "Cursed Dual Katana";
     };
-    Gun = {
-            };
+    Gun = {};
     ["Auto Active Race V4"] = true;
     ["FPS Limit"] = 60;
     ["Auto Load"] = true;
     ["Boost FPS"] = true;
+    ["Random Fruits"] = true; -- Tính năng mới (đổi thành false nếu không muốn tự random trái)
     ["Hop Fruits"] = true; -- Bật để hop tìm trái 1M lên sea 3
-    ["Hop Near"] = {Enabled = true; Distance = 500;};-- Hop khi có người chơi khác ở gần i'm gay
+    ["Hop Near"] = {Enabled = true; Distance = 500;}; -- Hop khi có người chơi khác ở gần
     ["Webhook"] = {
         ["URL"] = ""; -- Discord webhook URL; để trống để tắt
         ["Interval"] = 300; -- Gửi báo cáo mỗi 300 giây
     };
 };
+
 loadstring(game:HttpGet("https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/kaitun.lua"))()
