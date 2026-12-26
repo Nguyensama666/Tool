@@ -2,7 +2,7 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/Nguyensama666/Tool/re
 loadstring(game:HttpGet("https://raw.githubusercontent.com/Nguyensama666/Tool/refs/heads/main/FPS"))()
 
 repeat wait() until game:IsLoaded() and game.Players.LocalPlayer
-getgenv().Key = "8f8561aabaf1d632b3f8f1f6"
+getgenv().Key = "e90cac72c2bb8dd1ecb32a50"
     getgenv().SettingFarm ={
         ["Hide UI"] = true,
         ["FPS Boost"] = true,
